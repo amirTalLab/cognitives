@@ -54,7 +54,9 @@ page gives, in the same order, and wait at each one:
 - **Refusing is a valid answer.** Some paradigms genuinely do not fit — one-shot
   deceptions, anything needing a special population or apparatus (eye tracking, EEG).
   Say so and explain why instead of building a lookalike. Motion, flicker, sound and
-  staircases are NOT reasons to refuse: they are built as a custom display (see
+  staircases are NOT reasons to refuse: moving dots, letter streams (RSVP), flicker,
+  apparent motion and gliding objects are built-in displays (`dots`, `sequence`,
+  `moving`, `overlay`); sound, staircases and the rest are a custom display (see
   `CustomDisplay` in `lib/experiment-runtime/schema.ts`).
 - If a command fails in a way that looks like setup rather than design, run
   `npm run exp:setup` and give them the one line it says to fix.

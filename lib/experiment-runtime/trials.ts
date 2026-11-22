@@ -280,6 +280,10 @@ export function buildTrials(
   if (practice) {
     const count = def.practice?.count ?? 0;
     rows = (fixedOrder ? rows : shuffle(rows, rng)).slice(0, count);
+    // Practice made easier on purpose — strong motion before the near-threshold test. Laid
+    // over the drawn trials, so everything else about them (direction, scoring) is unchanged.
+    const set = def.practice?.set;
+    if (set && typeof set === 'object') rows = rows.map(row => ({ ...row, ...set }));
   }
 
   return rows.map((values, index) => ({

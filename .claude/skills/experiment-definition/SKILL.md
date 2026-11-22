@@ -73,13 +73,29 @@ closest example and say what you assumed.
 
 ---
 
-## Step 3 — What the standard displays cannot show: a custom display
+## Step 3 — Motion, streams, and what no display kind can show
 
-Never hand a lecturer's experiment to `new-cognitive-experiment`. When a design needs
-something no display kind can draw — motion or animation (random-dot kinematograms,
-apparent motion, object tracking), anything timed per frame (flicker, RSVP inside a trial),
-sound, a click on a location or a drag, or dependence on earlier trials (staircases,
-n-back, task switching) — give **that one phase** a `custom` display: a short script run in
+**Motion and time are display kinds — use them first.** They are drawn by the site, need no
+code, and cannot fail to show:
+
+- `dots` — a random-dot kinematogram: `coherence` (a PERCENT), `direction` (degrees, 0
+  right, 90 up), plus `count`, `speed`, `dotSize`, `lifetimeMs`, `frameMs`, `noise`
+  (position / direction / walk) and `signal` (same / fresh). Bind them to factors.
+- `sequence` — items one after another inside one phase on a fixed clock (`itemMs`,
+  `gapMs`, `repeat`): RSVP, the attentional blink, flicker, apparent motion. For a stream
+  that varies per trial, put each stream in a pool item (its list and its answer) and use
+  `from` + `item`; score a typed answer with `textMatch` against the answer field.
+- `moving` — something gliding from `from` to `to` (and/or spinning).
+- `overlay` — displays on top of one another: a letter stream over dots.
+- `practice.set` makes practice easier than the test (`{ "coherence": 60 }`) — do it
+  whenever the test is near threshold, and say so in the instructions.
+
+`experiments/invisibleMotionLearning.json` is a worked example of all of them together.
+
+**Only what none of those cover gets a script.** Never hand a lecturer's experiment to
+`new-cognitive-experiment`. When a design needs something no display kind can draw —
+multiple object tracking, sound, a click on a location or a drag, or dependence on earlier
+trials (staircases, n-back, task switching) — give **that one phase** a `custom` display: a short script run in
 a sandbox. Read `CustomDisplay` in `schema.ts` for the `exp` API and a worked example.
 
 - Everything else stays declarative: factors, fixation, the ordinary response buttons,

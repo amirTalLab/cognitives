@@ -264,7 +264,115 @@ export type Display =
    * `by` is a factor path and its value picks the case. A value with no case falls back to
    * the first, which the validator reports rather than allowing silently.
    */
-  | { kind: 'switch'; by: string; cases: Record<string, Display> };
+  | { kind: 'switch'; by: string; cases: Record<string, Display> }
+  // ── Motion and time ──────────────────────────────────────────────────────────
+  //
+  // Four kinds that MOVE or CHANGE during a phase. Use them before reaching for a `custom`
+  // script: they are drawn by the site itself, they work on every phone first time, and a
+  // lecturer can change a speed or a coherence by editing one number. Each one starts when
+  // its phase starts and stops when the phase ends.
+  /**
+   * A random-dot kinematogram: dots in an aperture, a share of which move together.
+   *
+   * The display behind motion-coherence, motion-direction and perceptual-learning studies
+   * (Newsome & Paré, Britten, Watanabe). `coherence` is the PERCENT of dots that carry the
+   * signal (0–100); `direction` is in degrees, 0 = rightward, 90 = upward, counter-clockwise
+   * like a compass rose read mathematically (180 = left, 270 = down).
+   *
+   * What the other dots do is `noise` — and it matters, because the literature uses three
+   * and they are not equally hard:
+   *   "position"  (default) each noise dot jumps to a random place every step: the classic
+   *               white-noise RDK, and the hardest to see.
+   *   "direction" each noise dot keeps its own random direction at the signal speed.
+   *   "walk"      each noise dot takes a fresh random direction on every step.
+   * `signal` says WHICH dots carry the signal: "same" (default) — the same dots throughout —
+   * or "fresh", a new random set on every step (Britten et al.; Watanabe et al. 2001), which
+   * makes each dot's motion last a single step and is much harder to see.
+   *
+   * Sizes are pixels at the asked `size` (aperture diameter, default 360) and shrink with
+   * the aperture on a small screen, so the display looks the same on a phone. `speed` is
+   * pixels per second (default 120). `lifetimeMs` replots a dot at a random place after
+   * that long (default: lives until it leaves the aperture). `frameMs` makes the dots step
+   * at that interval instead of on every screen refresh — 50 reproduces an old 20 Hz
+   * display; leave it out for smooth motion.
+   *
+   * Every value can be bound to a factor: `"coherence": "{coherence}"`,
+   * `"direction": "{trueDirection}"`. Pair it with an 8-way `positioned` choice for
+   * direction answers, or a two-option choice for detection or left/right.
+   */
+  | {
+      kind: 'dots';
+      coherence: Bound<number>;
+      direction: Bound<number>;
+      count?: Bound<number>;
+      speed?: Bound<number>;
+      dotSize?: Bound<number>;
+      size?: Bound<number>;
+      lifetimeMs?: Bound<number>;
+      frameMs?: Bound<number>;
+      noise?: Bound<'position' | 'direction' | 'walk'>;
+      signal?: Bound<'same' | 'fresh'>;
+      aperture?: Bound<'circle' | 'square'>;
+      color?: Bound<string>;
+      background?: Bound<string>;
+    }
+  /**
+   * Several displays shown ONE AFTER ANOTHER inside a single phase, on a fixed clock.
+   *
+   * Rapid serial visual presentation (RSVP), the attentional blink, a letter stream at
+   * fixation, flicker (`[shape, blank]` with `repeat`), apparent motion (a dot `positioned`
+   * left, then right, with `repeat`), a rapid digit or word list. Each item is on screen for
+   * `itemMs`, followed by `gapMs` of blank (default 0); `repeat: true` starts over until the
+   * phase ends. Give the phase `durationMs` ≥ the whole stream, or it is cut short.
+   *
+   * Items are either fixed (`items`) or one per element of a LIST in the trial's data —
+   * `from: "{stream.letters}"` with `item` drawn for each, its element in scope under `as`
+   * (default `each`): `"item": { "kind": "text", "text": "{each.letter}", "color": "{each.color}" }`.
+   * The list form is what makes a stream VARY per trial: put the streams in a pool, one
+   * pool item per trial, each with its letters and its answer, and score with `textMatch`
+   * against the answer field — the whole design stays visible and checkable.
+   */
+  | {
+      kind: 'sequence';
+      items?: Display[];
+      from?: string;
+      as?: string;
+      item?: Display;
+      itemMs: Bound<number>;
+      gapMs?: Bound<number>;
+      repeat?: boolean;
+    }
+  /**
+   * Something that GLIDES (and optionally spins) across the screen during the phase.
+   *
+   * Representational momentum, the flash-lag effect, motion extrapolation, smooth pursuit,
+   * a rotating figure. `from` and `to` are offsets from the centre in pixels (x right, y
+   * DOWN, as on screen), scaled down on a narrow screen; it moves from one to the other in
+   * `durationMs` (default 1000 — usually set it to the phase's own duration), after
+   * `delayMs` (default 0). `repeat` is "none"
+   * (default — it stops at `to`), "loop" (jumps back and goes again) or "bounce" (back and
+   * forth). `spin` turns it at that many degrees per second. `hideAtEnd` removes it once it
+   * arrives — the "where did it vanish?" judgement of representational momentum.
+   */
+  | {
+      kind: 'moving';
+      content: Display;
+      from?: { x: Bound<number>; y: Bound<number> };
+      to?: { x: Bound<number>; y: Bound<number> };
+      durationMs?: Bound<number>;
+      delayMs?: Bound<number>;
+      repeat?: Bound<'none' | 'loop' | 'bounce'>;
+      spin?: Bound<number>;
+      hideAtEnd?: boolean;
+    }
+  /**
+   * Displays drawn ON TOP of one another, all centred: the first at the back.
+   *
+   * `stack` puts things one above the other; this puts them in the same place. A letter
+   * stream over a field of moving dots (task-irrelevant motion), a fixation cross over dots,
+   * a target inside a ring.
+   */
+  | { kind: 'overlay'; items: Display[] };
 
 // ─── Phases ───────────────────────────────────────────────────────────────────
 
@@ -342,16 +450,20 @@ export interface Phase {
 /**
  * A phase drawn by a script — the way to build ANYTHING the display kinds cannot show.
  *
- * USE IT ONLY FOR THE PART THAT NEEDS IT. Everything else — factors, trial counts,
- * fixation, masks, the ordinary response buttons, scoring, charts — stays declarative. A
- * motion-coherence task is a normal definition whose one stimulus phase is a script drawing
- * the moving dots, followed by a normal choice response. Never use a script for text, a
- * shape, an image or an array the display kinds already handle.
+ * THE LAST RESORT. Check the display kinds first — motion has its own: moving dots are
+ * `dots`, a letter or picture stream is `sequence`, flicker and apparent motion are
+ * `sequence` with `repeat`, a gliding or spinning object is `moving`, and things on top of
+ * one another are `overlay`. Those are drawn by the site, need no code and cannot fail to
+ * show. A script that draws moving dots when `dots` exists is a mistake.
  *
- * Use it for: animation and motion (random-dot kinematograms, apparent motion, multiple
- * object tracking), anything timed per frame (flicker, RSVP streams inside one trial, a
- * rapid sequence), sound (tones via the Web Audio API), interaction the response kinds do
- * not offer (dragging, clicking a location, a puzzle), and trial-to-trial dependence
+ * USE IT ONLY FOR THE PART THAT NEEDS IT. Everything else — factors, trial counts,
+ * fixation, masks, the ordinary response buttons, scoring, charts — stays declarative.
+ * Never use a script for text, a shape, an image, an array, dots or a stream the display
+ * kinds already handle.
+ *
+ * Use it for what no kind covers: multiple object tracking and other motion with
+ * interaction, sound (tones via the Web Audio API), interaction the response kinds do not
+ * offer (dragging, clicking a location, a puzzle), and trial-to-trial dependence
  * (staircases, n-back, task switching) through `exp.memory` / `exp.keep()`.
  *
  * The script is the BODY of a function, run in strict mode inside a sandboxed frame. It
@@ -397,11 +509,12 @@ export interface Phase {
  * - No network, no imports, no external libraries, no alert/prompt. Plain modern JavaScript.
  * - Keep it short and readable: a lecturer may ask for it to be changed later.
  *
- * Example — 2 seconds of moving dots whose coherent share and direction come from factors,
- * followed in the next phase by ordinary choice buttons:
+ * Example — tap where the target was, a location answer no response kind offers. The
+ * target's place comes from the trial's data; the script reports the answer, the error as a
+ * column, and whether it was close enough. Score it with `{ "kind": "reported" }`:
  *
- *   { "name": "dots", "display": { "kind": "blank" }, "durationMs": 2000,
- *     "custom": { "script": "const { ctx, width, height } = exp.canvas();\nconst n = 150, r = Math.min(width, height) * 0.45, cx = width / 2, cy = height / 2;\nconst coherent = exp.values.coherence / 100, angle = exp.values.direction * Math.PI / 180;\nconst speed = r * 0.4;\nlet dots = Array.from({ length: n }, () => ({ a: exp.random() * 2 * Math.PI, d: Math.sqrt(exp.random()) * r, signal: exp.random() < coherent }));\ndots = dots.map(p => ({ x: cx + Math.cos(p.a) * p.d, y: cy + Math.sin(p.a) * p.d, dir: p.signal ? angle : exp.random() * 2 * Math.PI }));\nlet last = exp.now();\nfunction frame() {\n  const now = exp.now(), dt = (now - last) / 1000; last = now;\n  ctx.clearRect(0, 0, width, height); ctx.fillStyle = '#f8fafc';\n  for (const p of dots) {\n    p.x += Math.cos(p.dir) * speed * dt; p.y -= Math.sin(p.dir) * speed * dt;\n    if (Math.hypot(p.x - cx, p.y - cy) > r) { const a = exp.random() * 2 * Math.PI, d = Math.sqrt(exp.random()) * r; p.x = cx + Math.cos(a) * d; p.y = cy + Math.sin(a) * d; }\n    ctx.beginPath(); ctx.arc(p.x, p.y, 2.5, 0, 2 * Math.PI); ctx.fill();\n  }\n  requestAnimationFrame(frame);\n}\nrequestAnimationFrame(frame);" } }
+ *   { "name": "locate", "display": { "kind": "blank" }, "awaitsResponse": true, "startsClock": true,
+ *     "custom": { "responds": true, "script": "const { canvas, ctx, width, height } = exp.canvas();\nctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 2; ctx.strokeRect(4, 4, width - 8, height - 8);\nctx.fillStyle = '#f8fafc'; ctx.font = '18px sans-serif'; ctx.textAlign = 'center';\nctx.fillText(exp.text({ en: 'Tap where the dot was', he: 'הקישו היכן הייתה הנקודה' }), width / 2, 32);\ncanvas.addEventListener('pointerdown', e => {\n  const r = canvas.getBoundingClientRect();\n  const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;\n  const error = Math.hypot(x - exp.values.target.x, y - exp.values.target.y);\n  exp.done(x.toFixed(3) + ',' + y.toFixed(3), { error, correct: error < 0.1 });\n});" } }
  */
 export interface CustomDisplay {
   /** The function body described above. Plain JavaScript; no HTML, no imports. */
@@ -1191,6 +1304,14 @@ export interface ExperimentDefinition {
      * invalid, one catch — the way the original experiment was designed.
      */
     from?: { factor: string; pool: string };
+    /**
+     * Factor values that replace the drawn ones during practice only — practice made EASIER
+     * than the test so participants learn what to look for. A motion task whose test runs at
+     * 5–10% coherence, which looks like pure noise, practises at `{ "coherence": 60 }`; a
+     * masked task can practise with a longer `{ "soa": 200 }`. Each key must be a factor.
+     * Everything else about the trials (direction, the right answer) is drawn as usual.
+     */
+    set?: Record<string, string | number | boolean>;
     /**
      * Whether a wrong practice answer keeps the same trial on screen until it is answered
      * correctly, rather than moving on.

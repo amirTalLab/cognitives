@@ -1021,6 +1021,26 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
     else if (items.length === 0) err(`"practice.from" uses pool "${pool}", which is empty.`);
   }
 
+  // Practice-only values replace factors by name. A name that is no factor changes nothing,
+  // and practice then looks exactly as hard as the test it was meant to lead into.
+  if (def.practice?.set !== undefined) {
+    const set = def.practice.set as unknown;
+    if (!isObj(set) || Array.isArray(set)) {
+      err('"practice.set" must be an object of factor values, like { "coherence": 60 }.');
+    } else {
+      const factorNames = new Set(def.factors.map(f => f.name));
+      for (const key of Object.keys(set)) {
+        if (!factorNames.has(key)) {
+          err(`"practice.set" sets "${key}", which is not a factor, so practice would not change. Factors: ${[...factorNames].join(', ')}.`);
+        }
+        const follower = def.factors.find(f => f.derivedFrom?.includes(key));
+        if (follower) {
+          warn(`"practice.set" sets "${key}", but "${follower.name}" is derived from it and keeps the value drawn before the change. Set "${follower.name}" too if it should follow.`);
+        }
+      }
+    }
+  }
+
   if (def.trial.earlyFrom !== undefined) {
     const at = def.trial.phases.findIndex(p => p.name === def.trial.earlyFrom);
     const first = def.trial.phases.findIndex(p => p.name === steps[0]?.phase);
@@ -1114,7 +1134,7 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
   const findScopes = (node: unknown) => {
     if (!node || typeof node !== 'object') return;
     const rec = node as Record<string, unknown>;
-    if (rec.kind === 'array' && rec.from) scopes.add(String(rec.as ?? 'each'));
+    if ((rec.kind === 'array' || rec.kind === 'sequence') && rec.from) scopes.add(String(rec.as ?? 'each'));
     if (rec.kind === 'slider' && rec.preview) scopes.add('value');
     for (const value of Object.values(rec)) findScopes(value);
   };
@@ -1341,7 +1361,281 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
     }
   }
 
+  // ── Every display, in every block ──────────────────────────────────────────
+  issues.push(...displayIssuesIn(def));
+
   return issues;
+}
+
+// ─── Displays ─────────────────────────────────────────────────────────────────
+//
+// The renderer draws what it recognises and nothing else, so before this check a display it
+// did not recognise — a kind the model invented, a misspelling, a "dots" written before
+// "dots" existed — rendered as an empty screen with no error anywhere. A blank stimulus is
+// the failure a participant cannot report: they assume it is meant to be like that, answer
+// at random, and the data looks like a null result.
+
+/** Every display kind the renderer draws. Kept in step with the switch in DisplayView. */
+export const DISPLAY_KINDS = [
+  'text', 'fixation', 'blank', 'mask', 'pair', 'svgPath', 'shape', 'image', 'composite',
+  'array', 'positioned', 'stack', 'row', 'frame', 'switch',
+  'dots', 'sequence', 'moving', 'overlay',
+] as const;
+
+/**
+ * What a made-up kind most likely meant. Motion is where models invent kinds — there was no
+ * motion display for a long time — so those are named; anything else gets the full list.
+ */
+const LIKELY_KIND: [RegExp, string][] = [
+  [/dot|rdk|kinemato|coheren/i, 'dots'],
+  [/rsvp|stream|sequen|flicker|flash|serial/i, 'sequence'],
+  [/mov|motion|anim|glide|translat|spin|rotat/i, 'moving'],
+  [/layer|overlay|over|behind|superim/i, 'overlay'],
+  [/word|label|letter|string/i, 'text'],
+  [/cross|fix/i, 'fixation'],
+  [/empty|none|nothing/i, 'blank'],
+  [/pic|img|photo|face/i, 'image'],
+  [/grid|search|cloud/i, 'array'],
+  [/column|vertical/i, 'stack'],
+  [/box|border|rect/i, 'frame'],
+];
+
+const DOT_NOISE = ['position', 'direction', 'walk'];
+const DOT_SIGNAL = ['same', 'fresh'];
+const APERTURES = ['circle', 'square'];
+const MOVE_REPEAT = ['none', 'loop', 'bounce'];
+/** Kept in step with MAX_DOTS in motion.ts. */
+const MAX_DOT_COUNT = 1000;
+
+/** A literal value, or undefined when it is a "{reference}" decided per trial. */
+function literal(v: unknown): unknown {
+  return typeof v === 'string' && /\{[^}]+\}/.test(v) ? undefined : v;
+}
+
+/** Every display in the definition, in every block, with a name a person can find it by. */
+function displaysIn(def: ExperimentDefinition): { at: string; node: unknown; phase?: Record<string, unknown> }[] {
+  const out: { at: string; node: unknown; phase?: Record<string, unknown> }[] = [];
+  if (def.instructionsDisplay !== undefined) out.push({ at: '"instructionsDisplay"', node: def.instructionsDisplay });
+
+  const fromTrial = (trial: unknown, where: string) => {
+    if (!isObjLike(trial)) return;
+    if (Array.isArray(trial.phases)) {
+      trial.phases.forEach((p: unknown, i: number) => {
+        if (!isObjLike(p) || p.display === undefined) return;
+        const name = typeof p.name === 'string' ? `"${p.name}"` : `#${i + 1}`;
+        out.push({ at: `Phase ${name}${where}'s display`, node: p.display, phase: p });
+      });
+    }
+    if (trial.itiDisplay !== undefined) out.push({ at: `"trial.itiDisplay"${where}`, node: trial.itiDisplay });
+    if (isObjLike(trial.feedback) && trial.feedback.display !== undefined) {
+      out.push({ at: `The feedback display${where}`, node: trial.feedback.display });
+    }
+    // Option pictures and slider previews, however the response is nested (steps, sets).
+    const inResponse = (node: unknown, path: string) => {
+      if (Array.isArray(node)) return node.forEach((n, i) => inResponse(n, `${path} #${i + 1}`));
+      if (!isObjLike(node)) return;
+      for (const [key, value] of Object.entries(node)) {
+        if ((key === 'display' || key === 'preview') && isObjLike(value)) {
+          const label = typeof node.value === 'string' ? `Option "${node.value}"` : 'A response';
+          out.push({ at: `${label}${where}'s ${key}`, node: value });
+        } else if (value && typeof value === 'object') inResponse(value, path);
+      }
+    };
+    inResponse(trial.response, 'response');
+  };
+
+  fromTrial(def.trial, '');
+  for (const entry of def.stages ?? []) {
+    const blocks = isObjLike(entry) && Array.isArray((entry as { stages?: unknown }).stages)
+      ? (entry as { stages: unknown[] }).stages
+      : [entry];
+    for (const block of blocks) {
+      if (!isObjLike(block)) continue;
+      const name = typeof block.name === 'string' ? ` (block "${block.name}")` : ' (a later block)';
+      fromTrial(block.trial, name);
+    }
+  }
+  return out;
+}
+
+function displayIssuesIn(def: ExperimentDefinition): ValidationIssue[] {
+  const out: ValidationIssue[] = [];
+  for (const { at, node, phase } of displaysIn(def)) {
+    // A phase whose display is not an object is already reported by the shape check above.
+    if (phase && !isObjLike(node)) continue;
+    checkDisplay(node, at, out);
+    if (phase) streamFitsPhase(node, at, phase, out);
+  }
+  return out;
+}
+
+function checkDisplay(node: unknown, at: string, out: ValidationIssue[]): void {
+  const err = (message: string) => out.push({ severity: 'error', message });
+  const warn = (message: string) => out.push({ severity: 'warning', message });
+  if (!isObjLike(node)) {
+    err(`${at} must be a display object with a "kind", e.g. { "kind": "text", "text": "..." }.`);
+    return;
+  }
+  const kind = node.kind;
+  if (typeof kind !== 'string') {
+    err(`${at} has no "kind". Use one of: ${DISPLAY_KINDS.join(', ')}.`);
+    return;
+  }
+  if (!(DISPLAY_KINDS as readonly string[]).includes(kind)) {
+    const guess = LIKELY_KIND.find(([re]) => re.test(kind))?.[1];
+    err(`${at} is a "${kind}" display, which does not exist, so nothing would be drawn.`
+      + (guess ? ` Did you mean "${guess}"? See its entry in the schema.` : '')
+      + ` The kinds are: ${DISPLAY_KINDS.join(', ')}.`);
+    return;
+  }
+
+  const child = (value: unknown, label: string, required = true) => {
+    if (value === undefined) {
+      if (required) err(`${at}: a "${kind}" display needs "${label}".`);
+      return;
+    }
+    checkDisplay(value, `${at} → ${label}`, out);
+  };
+  const list = (value: unknown, label: string) => {
+    if (!Array.isArray(value)) {
+      err(`${at}: a "${kind}" display needs "${label}" as a list of displays.`);
+      return;
+    }
+    value.forEach((item, i) => checkDisplay(item, `${at} → ${label} #${i + 1}`, out));
+  };
+  const oneOf = (field: string, allowed: string[]) => {
+    const v = literal(node[field]);
+    if (v !== undefined && !allowed.includes(String(v))) {
+      err(`${at}: "${field}" is "${String(v)}", which is not one of ${allowed.map(a => `"${a}"`).join(', ')}.`);
+    }
+  };
+  const positiveMs = (field: string, required: boolean) => {
+    const raw = node[field];
+    if (raw === undefined) {
+      if (required) err(`${at}: a "${kind}" display needs "${field}" (milliseconds).`);
+      return;
+    }
+    const v = literal(raw);
+    if (v !== undefined && !(Number(v) > 0)) err(`${at}: "${field}" must be a positive number of milliseconds, not ${JSON.stringify(v)}.`);
+  };
+
+  switch (kind) {
+    case 'text':
+      if (node.text === undefined) err(`${at}: a "text" display needs "text".`);
+      break;
+    case 'pair':
+      child(node.left, 'left');
+      child(node.right, 'right');
+      break;
+    case 'positioned':
+      child(node.content, 'content');
+      oneOf('at', POSITIONS);
+      break;
+    case 'stack':
+    case 'row':
+    case 'overlay':
+      list(node.items, 'items');
+      break;
+    case 'frame':
+      child(node.content, 'content', false);
+      break;
+    case 'array':
+      child(node.item, 'item', !Array.isArray(node.groups));
+      child(node.distractor, 'distractor', false);
+      if (Array.isArray(node.groups)) {
+        node.groups.forEach((g: unknown, i: number) => {
+          if (isObjLike(g)) checkDisplay(g.item, `${at} → group #${i + 1}'s item`, out);
+        });
+      }
+      break;
+    case 'switch':
+      if (!isObjLike(node.cases) || Object.keys(node.cases).length === 0) {
+        err(`${at}: a "switch" display needs "cases", one display per value of "${String(node.by)}".`);
+      } else {
+        for (const [name, branch] of Object.entries(node.cases)) checkDisplay(branch, `${at} → case "${name}"`, out);
+      }
+      break;
+    case 'shape':
+      if (node.shape === undefined) err(`${at}: a "shape" display needs "shape".`);
+      break;
+    case 'image':
+      if (node.src === undefined) err(`${at}: an "image" display needs "src".`);
+      break;
+    case 'svgPath':
+      if (node.d === undefined) err(`${at}: an "svgPath" display needs "d".`);
+      break;
+
+    case 'dots': {
+      for (const field of ['coherence', 'direction']) {
+        if (node[field] === undefined) err(`${at}: a "dots" display needs "${field}".`);
+      }
+      const coherence = literal(node.coherence);
+      if (coherence !== undefined) {
+        const c = Number(coherence);
+        if (!Number.isFinite(c) || c < 0 || c > 100) {
+          err(`${at}: "coherence" is a percent from 0 to 100, not ${JSON.stringify(coherence)}.`);
+        } else if (c > 0 && c < 1) {
+          warn(`${at}: "coherence" is ${c}, which is ${c}% — it is a PERCENT. Write ${Math.round(c * 100)} for ${Math.round(c * 100)}%.`);
+        }
+      }
+      const count = literal(node.count);
+      if (count !== undefined && !(Number(count) >= 1 && Number(count) <= MAX_DOT_COUNT)) {
+        err(`${at}: "count" must be between 1 and ${MAX_DOT_COUNT} dots, not ${JSON.stringify(count)}.`);
+      }
+      oneOf('noise', DOT_NOISE);
+      oneOf('signal', DOT_SIGNAL);
+      oneOf('aperture', APERTURES);
+      if (node.frameMs !== undefined) positiveMs('frameMs', false);
+      if (node.lifetimeMs !== undefined) positiveMs('lifetimeMs', false);
+      break;
+    }
+
+    case 'sequence': {
+      positiveMs('itemMs', true);
+      const gap = literal(node.gapMs);
+      if (gap !== undefined && !(Number(gap) >= 0)) err(`${at}: "gapMs" must be 0 or more milliseconds.`);
+      if (node.from !== undefined) {
+        if (typeof node.from !== 'string') err(`${at}: "from" must be a reference to a list, like "{stream.letters}".`);
+        child(node.item, 'item');
+      } else if (!Array.isArray(node.items) || node.items.length === 0) {
+        err(`${at}: a "sequence" display needs "items" (the displays in order) or "from" (a list in the trial's data) with an "item".`);
+      } else {
+        list(node.items, 'items');
+      }
+      break;
+    }
+
+    case 'moving':
+      child(node.content, 'content');
+      oneOf('repeat', MOVE_REPEAT);
+      if (node.durationMs !== undefined) positiveMs('durationMs', false);
+      for (const end of ['from', 'to']) {
+        const p = node[end];
+        if (p !== undefined && (!isObjLike(p) || p.x === undefined || p.y === undefined)) {
+          err(`${at}: "${end}" must be a point { "x": ..., "y": ... } in pixels from the centre.`);
+        }
+      }
+      if (node.from === undefined && node.to === undefined && node.spin === undefined) {
+        warn(`${at}: a "moving" display with no "from", "to" or "spin" stays still in the centre.`);
+      }
+      break;
+  }
+}
+
+/**
+ * A fixed stream longer than its phase is cut off before its last items — in an RSVP task
+ * those are often the second target, so the trial cannot be answered and nothing says why.
+ */
+function streamFitsPhase(node: unknown, at: string, phase: Record<string, unknown>, out: ValidationIssue[]): void {
+  if (!isObjLike(node) || node.kind !== 'sequence' || node.repeat || !Array.isArray(node.items)) return;
+  const item = Number(literal(node.itemMs));
+  const gap = Number(literal(node.gapMs) ?? 0);
+  const duration = Number(literal(phase.durationMs));
+  if (!(item > 0) || !(duration > 0) || phase.awaitsResponse) return;
+  const length = node.items.length * (item + (gap > 0 ? gap : 0)) - (gap > 0 ? gap : 0);
+  if (length > duration) {
+    out.push({ severity: 'warning', message: `${at} is a stream of ${node.items.length} items lasting ${length}ms, but the phase lasts ${duration}ms, so the last items are never shown.` });
+  }
 }
 
 function isObjLike(v: unknown): v is Record<string, unknown> {

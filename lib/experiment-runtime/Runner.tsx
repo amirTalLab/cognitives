@@ -636,7 +636,10 @@ export function Runner({
             onMessage={onSandbox}
             onStuck={onStuck} />
         ) : (
-          shown && <DisplayView node={shown} values={values} />
+          // Keyed by trial and phase: a display that moves starts from its first frame in each
+          // phase, and nothing of one trial's dots or stream carries into the next.
+          shown && <DisplayView key={`${trialIdx}-${phaseIdx}-${iti ? 'iti' : feedback?.message ? 'feedback' : 'phase'}`}
+            node={shown} values={values} />
         )}
         {phase.component && !PhaseComponent && (
           <p className="text-amber-400 text-sm">

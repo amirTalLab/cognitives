@@ -6,9 +6,10 @@
 // actually put on screen. Shapes are inline SVG rather than image files so a generated
 // experiment never needs an asset sourced, shipped or pathed.
 
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Display } from './schema';
 import { lookup, resolve, seededRandom } from './trials';
+import { dotField, dotParams, movingAt, sequenceIndex } from './motion';
 
 type Values = Record<string, unknown>;
 
@@ -286,8 +287,243 @@ function ArrayView({ node, values }: { node: Extract<Display, { kind: 'array' }>
   );
 }
 
+// ─── Displays that move ───────────────────────────────────────────────────────
+//
+// All three read their settings ONCE, when they appear. The runner rebuilds `values` on every
+// render, and a display that restarted whenever it did would jump back to its first frame each
+// time anything else on the page changed. The runner keys the stage display by trial and
+// phase, so each phase gets a fresh one and nothing carries over between trials.
+//
+// Timing is taken from the clock on every frame, never counted in frames: a phone that drops
+// a frame must still show the stream's fifth letter at 200ms, not at 217.
+
+/** Calls `tick(elapsedMs, sinceLastMs)` on every animation frame until unmounted. */
+function useFrames(tick: (elapsed: number, dt: number) => void) {
+  const latest = useRef(tick);
+  useEffect(() => { latest.current = tick; });
+  useEffect(() => {
+    let raf = 0;
+    const start = performance.now();
+    let last = start;
+    const loop = (now: number) => {
+      // Capped, so a backgrounded tab does not come back and jump every dot at once.
+      const dt = Math.min(100, Math.max(0, now - last));
+      last = now;
+      latest.current(now - start, dt);
+      raf = requestAnimationFrame(loop);
+    };
+    latest.current(0, 0);
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+}
+
+/** A random-dot kinematogram. The arithmetic is in motion.ts; this only draws it. */
+function DotsView({ node, values }: { node: Extract<Display, { kind: 'dots' }>; values: Values }) {
+  const box = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [setup] = useState(() => {
+    const params = dotParams({
+      coherence: resolve(node.coherence, values),
+      direction: resolve(node.direction, values),
+      count: resolve(node.count, values),
+      speed: resolve(node.speed, values),
+      dotSize: resolve(node.dotSize, values),
+      size: resolve(node.size, values),
+      lifetimeMs: resolve(node.lifetimeMs, values),
+      frameMs: resolve(node.frameMs, values),
+      noise: resolve(node.noise, values),
+      signal: resolve(node.signal, values),
+      aperture: resolve(node.aperture, values),
+    });
+    return {
+      params,
+      // Seeded from the trial, so a recorded trial can be replayed dot for dot.
+      field: dotField(params, seededRandom(Number(values[SEED_KEY] ?? 1) * 31 + 7)),
+      dot: color(resolve(node.color, values) as string | undefined),
+      background: resolve(node.background, values) === undefined
+        ? '#000000'
+        : color(resolve(node.background, values) as string),
+      pending: 0,
+    };
+  });
+
+  useFrames((_elapsed, dt) => {
+    const { params: p, field } = setup;
+    if (dt > 0) {
+      if (p.frameMs > 0) {
+        // Fixed steps, like the old monitors the papers used. At most a few per frame, so a
+        // stall does not turn into a burst.
+        setup.pending += dt;
+        let steps = 0;
+        while (setup.pending >= p.frameMs && steps < 4) { field.step(p.frameMs); setup.pending -= p.frameMs; steps++; }
+        if (steps === 4) setup.pending = 0;
+      } else {
+        field.step(dt);
+      }
+    }
+
+    const el = canvas.current, holder = box.current;
+    const ctx = el?.getContext('2d');
+    if (!el || !holder || !ctx) return;
+    const width = holder.clientWidth;
+    if (!width) return;
+    const dpr = window.devicePixelRatio || 1;
+    const px = Math.round(width * dpr);
+    if (el.width !== px) { el.width = px; el.height = px; }
+    // Everything below is in the asked size's pixels with the origin at the centre, scaled to
+    // whatever room there is — the display looks the same on a phone, only smaller.
+    const scale = (width * dpr) / p.size;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, px, px);
+    ctx.setTransform(scale, 0, 0, scale, px / 2, px / 2);
+    const R = p.size / 2;
+    ctx.fillStyle = setup.background;
+    ctx.beginPath();
+    if (p.aperture === 'square') ctx.rect(-R, -R, p.size, p.size);
+    else ctx.arc(0, 0, R, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.fillStyle = setup.dot;
+    const r = p.dotSize / 2;
+    ctx.beginPath();
+    for (const d of field.dots) { ctx.moveTo(d.x + r, d.y); ctx.arc(d.x, d.y, r, 0, 2 * Math.PI); }
+    ctx.fill();
+  });
+
+  return (
+    // The resolved settings are on the element, so what a participant was shown can be read
+    // off the page — by a test, or by a lecturer wondering why practice looks so easy.
+    <div ref={box} data-display="dots"
+      data-coherence={Math.round(setup.params.coherence * 1000) / 10} data-direction={setup.params.direction}
+      style={{
+      // Never wider than the screen, nor so tall the answer buttons fall off a phone.
+      width: `min(${setup.params.size}px, 86vw, 55vh)`, aspectRatio: '1 / 1', flexShrink: 0,
+    }}>
+      <canvas ref={canvas} style={{ width: '100%', height: '100%', display: 'block' }} aria-hidden />
+    </div>
+  );
+}
+
+/** Items one after another on a fixed clock: RSVP, flicker, apparent motion. */
+function SequenceView({ node, values }: { node: Extract<Display, { kind: 'sequence' }>; values: Values }) {
+  const [setup] = useState(() => {
+    let entries: { node: Display; values: Values }[] = (node.items ?? []).map(n => ({ node: n, values }));
+    if (node.from && node.item) {
+      const list = lookup(node.from.replace(/^\{|\}$/g, ''), values);
+      const as = node.as ?? 'each';
+      // A plain string is a list of its characters — "KBRTX" streams five letters.
+      const elements = Array.isArray(list) ? list : typeof list === 'string' ? [...list] : [];
+      entries = elements.map(element => ({ node: node.item as Display, values: { ...values, [as]: element } }));
+    }
+    return {
+      entries,
+      itemMs: Number(resolve(node.itemMs, values) ?? 0),
+      gapMs: Number(resolve(node.gapMs, values) ?? 0),
+    };
+  });
+  const layers = useRef<(HTMLDivElement | null)[]>([]);
+  const shown = useRef(-2);
+
+  useFrames(elapsed => {
+    const i = sequenceIndex(elapsed, setup.entries.length, setup.itemMs, setup.gapMs, !!node.repeat);
+    if (i === shown.current) return;
+    shown.current = i;
+    // Straight onto the elements rather than through React state: every item is already
+    // rendered, so changing which one shows costs nothing and lands on this very frame.
+    layers.current.forEach((el, k) => { if (el) el.style.visibility = k === i ? 'visible' : 'hidden'; });
+  });
+
+  // Every item stacked in one cell, so the stream's footprint is its largest item and the
+  // page does not jump as items of different widths come and go.
+  return (
+    <div data-display="sequence" style={{ display: 'grid', placeItems: 'center', width: '100%' }}>
+      {setup.entries.map((entry, k) => (
+        <div key={k} ref={el => { layers.current[k] = el; }}
+          style={{ gridArea: '1 / 1', width: '100%', display: 'flex', justifyContent: 'center',
+            visibility: k === sequenceIndex(0, setup.entries.length, setup.itemMs, setup.gapMs, !!node.repeat) ? 'visible' : 'hidden' }}>
+          <DisplayView node={entry.node} values={entry.values} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Something gliding (and spinning) from one point to another. */
+function MovingView({ node, values }: { node: Extract<Display, { kind: 'moving' }>; values: Values }) {
+  const [setup] = useState(() => {
+    const n = (v: unknown, fallback: number) => {
+      const x = Number(v);
+      return v === undefined || !Number.isFinite(x) ? fallback : x;
+    };
+    const point = (p?: { x: unknown; y: unknown }) => ({
+      x: n(resolve(p?.x as number | undefined, values), 0),
+      y: n(resolve(p?.y as number | undefined, values), 0),
+    });
+    const repeat = resolve(node.repeat, values);
+    return {
+      from: point(node.from),
+      to: point(node.to),
+      durationMs: Math.max(1, n(resolve(node.durationMs, values), 1000)),
+      delayMs: Math.max(0, n(resolve(node.delayMs, values), 0)),
+      repeat: (repeat === 'loop' || repeat === 'bounce' ? repeat : 'none') as 'none' | 'loop' | 'bounce',
+      spin: n(resolve(node.spin, values), 0),
+      hideAtEnd: !!node.hideAtEnd,
+    };
+  });
+  const area = useRef<HTMLDivElement>(null);
+  const mover = useRef<HTMLDivElement>(null);
+
+  useFrames(elapsed => {
+    const el = mover.current, box = area.current;
+    if (!el || !box) return;
+    const at = movingAt(elapsed, setup);
+    // Offsets are pixels on a laptop; a narrower screen shrinks the whole path, so the
+    // object never leaves the screen and the motion keeps its shape.
+    const reachX = Math.max(1, Math.abs(setup.from.x), Math.abs(setup.to.x));
+    const reachY = Math.max(1, Math.abs(setup.from.y), Math.abs(setup.to.y));
+    const s = Math.min(1, (box.clientWidth / 2 - 24) / reachX, (box.clientHeight / 2 - 24) / reachY);
+    el.style.transform = `translate(-50%, -50%) translate(${at.x * s}px, ${at.y * s}px) rotate(${at.angle}deg)`;
+    el.style.visibility = at.visible ? 'visible' : 'hidden';
+  });
+
+  return (
+    <div ref={area} data-display="moving" style={{ position: 'relative', width: '100%', height: 'min(400px, 50vh)' }}>
+      <div ref={mover} style={{
+        position: 'absolute', left: '50%', top: '50%',
+        transform: `translate(-50%, -50%) translate(${setup.from.x}px, ${setup.from.y}px)`,
+      }}>
+        <DisplayView node={node.content} values={values} />
+      </div>
+    </div>
+  );
+}
+
 export function DisplayView({ node, values }: { node: Display; values: Values }) {
+  // A missing child — a `positioned` with no content — used to throw here and take the whole
+  // trial screen with it. The validator reports it; this keeps an old definition running.
+  if (!node || typeof node !== 'object') return null;
   switch (node.kind) {
+    case 'dots':
+      return <DotsView node={node} values={values} />;
+
+    case 'sequence':
+      return <SequenceView node={node} values={values} />;
+
+    case 'moving':
+      return <MovingView node={node} values={values} />;
+
+    // Everything in the same place, the first at the back: a letter stream over moving dots.
+    case 'overlay':
+      return (
+        <div data-display="overlay" style={{ display: 'grid', placeItems: 'center', width: '100%' }}>
+          {(node.items ?? []).map((item, i) => (
+            <div key={i} style={{ gridArea: '1 / 1', zIndex: i, width: '100%', display: 'flex', justifyContent: 'center' }}>
+              <DisplayView node={item} values={values} />
+            </div>
+          ))}
+        </div>
+      );
+
     // A different display depending on the trial, for a block interleaving two tasks. The
     // fallback is deliberate: a case that does not exist would otherwise be a blank screen
     // mid-experiment, and the validator catches the missing case before anyone runs it.
@@ -517,5 +753,15 @@ export function DisplayView({ node, values }: { node: Display; values: Values })
         </div>
       );
     }
+
+    // A kind this site does not draw. The validator refuses one before anyone runs it, but a
+    // definition saved before that check existed still reaches here — and a blank screen
+    // mid-experiment is the one failure a participant cannot report, so say what is missing.
+    default:
+      return (
+        <p className="text-amber-400 text-sm" data-display="unknown">
+          This display (&ldquo;{String((node as { kind?: unknown })?.kind)}&rdquo;) is not one this site can draw.
+        </p>
+      );
   }
 }

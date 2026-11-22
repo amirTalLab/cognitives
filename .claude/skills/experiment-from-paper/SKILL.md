@@ -60,8 +60,10 @@ so this filter is what makes the output trustworthy.
 - ✅ **Recreatable** — a browser task runnable on the **general student population**:
   forced-choice, RT, accuracy, ratings/estimates, clicks and drags, with stimuli a browser
   can produce — text, shapes, images, and also **motion, animation, flicker, rapid
-  sequences and sound** (built as a *custom display*: a short sandboxed script for the one
-  phase that needs it). Adaptive procedures and trial-to-trial dependence (staircases,
+  sequences and sound**. Moving dots, letter/picture streams (RSVP, flicker, apparent
+  motion), gliding objects and layered displays are built-in display kinds (`dots`,
+  `sequence`, `moving`, `overlay`); anything else is a *custom display*, a short
+  sandboxed script for the one phase that needs it. Adaptive procedures and trial-to-trial dependence (staircases,
   n-back, task switching) are buildable the same way.
 - ⚠️ **Recreatable with caveats** — needs **image files the user must supply** (specific
   photographs, figures, faces), or is unusually long/complex. Name exactly which files.
@@ -115,7 +117,7 @@ because the participant has seen the trick by trial two. Also genuinely out of r
 anything needing a special population or apparatus (eye tracking, EEG, a physical rig),
 and stimuli whose physical calibration IS the claim (exact luminance, a specific monitor
 refresh, true subliminal presentation verified per person). Motion, flicker and sound are
-NOT on this list any more — they are built as custom displays.
+NOT on this list any more — they are built-in displays, or custom displays for the rest.
 
 ---
 
@@ -165,8 +167,9 @@ examples in `lib/experiment-runtime/` show which.
 
 **`new-cognitive-experiment`** — generates real Next.js pages. Kept for the site's own
 developers; do not use it for a lecturer's experiment. Anything the standard displays
-cannot show — motion, flicker, RSVP, sound, clicking a location, staircases, n-back — is a
-definition with a **custom display** phase (`CustomDisplay` in
+cannot show — sound, clicking a location, object tracking, staircases, n-back — is a
+definition with a **custom display** phase (moving dots, RSVP, flicker and apparent motion
+are not: they have display kinds of their own, `dots` and `sequence`) (`CustomDisplay` in
 `lib/experiment-runtime/schema.ts`), which stays editable, versioned and buildable from
 the website.
 

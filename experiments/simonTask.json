@@ -33,8 +33,8 @@
         "startsClock": true,
         "display": {
           "kind": "positioned",
-          "position": "{stimulusSide}",
-          "item": { "kind": "shape", "shape": "circle", "color": "{colour}", "size": 80 }
+          "at": "{stimulusSide}",
+          "content": { "kind": "shape", "shape": "circle", "color": "{colour}", "size": 80 }
         }
       }
     ],
