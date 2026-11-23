@@ -7,6 +7,7 @@
 
 import type { ExperimentDefinition } from './schema';
 import { getPreview } from './preview-store';
+import { autofix } from './autofix';
 import { listPublished, loadDefinition } from './store';
 import { HIDDEN_SLUGS, RUN_SLUGS } from '@/lib/experiments';
 // WORD_SUPERIORITY and VISUAL_SEARCH (round-trips) are deliberately NOT registered: the
@@ -56,6 +57,14 @@ async function loadLocal(slug: string): Promise<ExperimentDefinition | null> {
  * right now wins over whatever was published under the same slug earlier.
  */
 export async function getDefinition(slug: string): Promise<ExperimentDefinition | null> {
+  // The mechanical repairs applied on the way out, whichever source it came from: a
+  // definition saved before a slip was caught at build time — a positioned display with its
+  // content under "item" — still runs as it was meant to, without anyone re-publishing it.
+  const found = await findDefinition(slug);
+  return found ? autofix(found).definition : null;
+}
+
+async function findDefinition(slug: string): Promise<ExperimentDefinition | null> {
   // Preview first: while an experiment is being refined in /create, the version under
   // review must win over whatever was published earlier under the same slug.
   const preview = getPreview(slug);

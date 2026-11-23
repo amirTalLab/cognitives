@@ -5,6 +5,7 @@ import { loadSkill, loadSource, SKILL_CODEGEN } from '@/lib/create-project/skill
 import { Spec } from '@/lib/create-project/types';
 import { AssetManifest, ExperimentDefinition } from '@/lib/experiment-runtime/schema';
 import { validate } from '@/lib/experiment-runtime/validate';
+import { autofix } from '@/lib/experiment-runtime/autofix';
 import { MOCK_DEFINITION, mockDelay, isMockMode } from '@/lib/create-project/fixtures';
 import { errorResponse, requireAccess } from '../_shared';
 
@@ -15,8 +16,13 @@ export const runtime = 'nodejs';
 export const maxDuration = 300;
 
 const SCHEMA_PATH = 'lib/experiment-runtime/schema.ts';
-/** One retry. A second failure usually means the design does not fit, not a slip. */
-const MAX_REPAIRS = 1;
+/**
+ * Up to two repairs, paid only when the first answer does not run. The dry run inside
+ * validate() now finds problems that used to surface only in front of a class — a blank on
+ * some trials, an answer no button gives — and each is something a model fixes when told
+ * exactly where it is. Two rounds, because a fix sometimes uncovers the next problem.
+ */
+const MAX_REPAIRS = 2;
 
 function sumUsage(parts: Usage[]): Usage {
   return parts.reduce((a, u) => ({
@@ -107,6 +113,9 @@ Return the complete definition again as valid JSON. No comments, no trailing com
       if (assets?.files.length) definition.assets = assets;
       else delete definition.assets;
 
+      // Mechanical slips — a field under the wrong name, a button value written as a number —
+      // are fixed here for free rather than costing a repair round.
+      definition = autofix(definition).definition;
       issues = validate(definition);
 
       const errors = issues.filter(i => i.severity === 'error');

@@ -16,6 +16,7 @@ import type { ExperimentDefinition, Factor, PoolItem, ResponseStep, Stage } from
 import { excluded, MAX_TRIALS, NO_RESPONSE } from './trials';
 import { ONBOARDING_COMPONENTS, PHASE_COMPONENTS } from './component-names';
 import { SANDBOX_MAX_SCRIPT, scriptSyntaxError } from './sandbox';
+import { dryRun } from './dryrun';
 
 /** The places a positioned option can sit — kept in step with positionedPlace in DisplayView. */
 const POSITIONS: string[] = [
@@ -1029,7 +1030,7 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
       err('"practice.set" must be an object of factor values, like { "coherence": 60 }.');
     } else {
       const factorNames = new Set(def.factors.map(f => f.name));
-      for (const key of Object.keys(set)) {
+      for (const key of Object.keys(set as Record<string, unknown>)) {
         if (!factorNames.has(key)) {
           err(`"practice.set" sets "${key}", which is not a factor, so practice would not change. Factors: ${[...factorNames].join(', ')}.`);
         }
@@ -1363,6 +1364,20 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
 
   // ── Every display, in every block ──────────────────────────────────────────
   issues.push(...displayIssuesIn(def));
+
+  // ── A dry run, once the definition is sound enough to plan ──────────────────
+  //
+  // Builds every block for several simulated participants and looks at every trial: a
+  // reference that comes out empty on some of them, an answer no button can give. Only on a
+  // definition with no errors so far — planning a broken one says nothing new, and the
+  // message that matters is the structural one above.
+  if (!issues.some(i => i.severity === 'error')) {
+    try {
+      issues.push(...dryRun(def));
+    } catch (error) {
+      warn(`The trial-by-trial check could not finish (${error instanceof Error ? error.message : String(error)}). The design itself validated.`);
+    }
+  }
 
   return issues;
 }

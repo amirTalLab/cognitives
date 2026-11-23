@@ -16,6 +16,7 @@ import { ONBOARDING_COMPONENT_MAP } from '@/lib/experiment-runtime/components';
 import { buildTrials, planStages, resolve, type PlannedBlock } from '@/lib/experiment-runtime/trials';
 import { previousAssignment } from '@/lib/experiment-runtime/store';
 import { DisplayView } from '@/lib/experiment-runtime/DisplayView';
+import { RunGuard } from '@/lib/experiment-runtime/RunGuard';
 
 // 'main' is the definition's own design — the first block. 'stageIntro' and 'stageRun'
 // walk whatever `stages` lists after it: DRM's recall, serial order's distractor, SRT's
@@ -236,9 +237,11 @@ export default function RunPage({ params }: { params: Promise<{ slug: string }> 
 
   if (stage === 'practice') {
     return (
-      <Runner key="practice" definition={def} design={plan[0]?.design} context={plan[0]?.context}
-        language={language} practice
-        onComplete={() => setStage('practiceDone')} />
+      <RunGuard key="practice" slug={def.slug} where="practice" rtl={rtl} onSkip={() => setStage('practiceDone')}>
+        <Runner definition={def} design={plan[0]?.design} context={plan[0]?.context}
+          language={language} practice
+          onComplete={() => setStage('practiceDone')} />
+      </RunGuard>
     );
   }
 
@@ -288,12 +291,14 @@ export default function RunPage({ params }: { params: Promise<{ slug: string }> 
     // so an experiment whose opening block draws from it built no trials at all.
     const first = plan[0];
     return (
-      <Runner key="main" definition={def} design={first.design} context={first.context}
-        language={language}
-        // Named only when there is more than one block, so a single-block experiment's
-        // rows keep exactly the payload they had before stages existed.
-        stage={plan.length > 1 ? first.stage : undefined}
-        onComplete={completed => afterBlock(completed, 1)} />
+      <RunGuard key="main" slug={def.slug} where={first.stage} rtl={rtl} onSkip={() => afterBlock([], 1)}>
+        <Runner definition={def} design={first.design} context={first.context}
+          language={language}
+          // Named only when there is more than one block, so a single-block experiment's
+          // rows keep exactly the payload they had before stages existed.
+          stage={plan.length > 1 ? first.stage : undefined}
+          onComplete={completed => afterBlock(completed, 1)} />
+      </RunGuard>
     );
   }
 
@@ -317,9 +322,12 @@ export default function RunPage({ params }: { params: Promise<{ slug: string }> 
     const current = plan[stageIdx];
     if (!current) return null;
     return (
-      <Runner key={`stage-practice-${stageIdx}`} definition={def} design={current.design}
-        context={current.context} language={language} practice
-        onComplete={() => setStage('practiceDone')} />
+      <RunGuard key={`stage-practice-${stageIdx}`} slug={def.slug} where={`${current.stage} (practice)`} rtl={rtl}
+        onSkip={() => setStage('practiceDone')}>
+        <Runner definition={def} design={current.design}
+          context={current.context} language={language} practice
+          onComplete={() => setStage('practiceDone')} />
+      </RunGuard>
     );
   }
 
@@ -329,10 +337,13 @@ export default function RunPage({ params }: { params: Promise<{ slug: string }> 
     return (
       // Keyed by position, not by name: a stage group runs the same named block several
       // times, and a key that repeated would leave the previous pass's trials on screen.
-      <Runner key={`stage-${stageIdx}`} definition={def} design={current.design}
-        stage={current.stage} context={current.context} repetition={current.repetition}
-        language={language}
-        onComplete={completed => afterBlock(completed, stageIdx + 1)} />
+      <RunGuard key={`stage-${stageIdx}`} slug={def.slug} where={current.stage} rtl={rtl}
+        onSkip={() => afterBlock([], stageIdx + 1)}>
+        <Runner definition={def} design={current.design}
+          stage={current.stage} context={current.context} repetition={current.repetition}
+          language={language}
+          onComplete={completed => afterBlock(completed, stageIdx + 1)} />
+      </RunGuard>
     );
   }
 

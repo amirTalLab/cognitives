@@ -1,15 +1,28 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { callClaude, parseJson, MODEL_STRONG, CACHE } from '@/lib/create-project/anthropic';
+import { callClaude, parseJson, MODEL_STRONG, CACHE, type Usage } from '@/lib/create-project/anthropic';
 import { definitionSystem, refineUserText } from '@/lib/create-project/prompts';
 import { loadSkill, loadSource, SKILL_CODEGEN } from '@/lib/create-project/skills';
 import { ChatMessage } from '@/lib/create-project/types';
 import { ExperimentDefinition } from '@/lib/experiment-runtime/schema';
 import { validate } from '@/lib/experiment-runtime/validate';
+import { autofix } from '@/lib/experiment-runtime/autofix';
 import { isMockMode, mockDelay } from '@/lib/create-project/fixtures';
 import { errorResponse, requireAccess } from '../_shared';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
+
+/** One automatic repair of an edit that does not validate — paid only when it is needed. */
+const MAX_REPAIRS = 1;
+
+function sumUsage(parts: Usage[]): Usage {
+  return parts.reduce((a, u) => ({
+    input: a.input + u.input,
+    output: a.output + u.output,
+    cacheWrite: a.cacheWrite + u.cacheWrite,
+    cacheRead: a.cacheRead + u.cacheRead,
+  }), { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 });
+}
 
 /**
  * Applies a plain-language change to an experiment definition.
@@ -51,28 +64,73 @@ export async function POST(req: NextRequest) {
       loadSource('lib/experiment-runtime/schema.ts'),
     ]);
 
-    const prompt = refineUserText(definition, messages);
+    const system = definitionSystem(skill, schema);
+    const usages: Usage[] = [];
+    const errorsOf = (d: ExperimentDefinition) => validate(d).filter(i => i.severity === 'error').map(i => i.message);
 
-    const { text, usage } = await callClaude({
-      model: MODEL_STRONG,
-      stage: 'refine',
-      system: definitionSystem(skill, schema),
-      // A refine returns the prose reply AND the whole definition rewritten, so it needs at
-      // least as much room as writing that definition took in the first place. At 8000 it
-      // had less than half, which put every definition past about 7,500 tokens permanently
-      // beyond editing. Matching the build stage costs nothing — output is billed as used.
-      maxTokens: 16000,
-      messages: [{ role: 'user', content: [{ type: 'text', text: prompt, ...CACHE }] }],
-    });
+    // The edit, then ONE automatic repair if it does not validate. Mechanical slips are fixed
+    // for free before either is judged.
+    let conversation = messages;
+    let base = definition;
+    let candidate: ExperimentDefinition | null = null;
+    let reply = '';
+    let remaining: string[] = [];
+    for (let attempt = 0; attempt <= MAX_REPAIRS; attempt++) {
+      const { text, usage } = await callClaude({
+        model: MODEL_STRONG,
+        stage: 'refine',
+        system,
+        // A refine returns the prose reply AND the whole definition rewritten, so it needs at
+        // least as much room as writing that definition took in the first place. At 8000 it
+        // had less than half, which put every definition past about 7,500 tokens permanently
+        // beyond editing. Matching the build stage costs nothing — output is billed as used.
+        maxTokens: 16000,
+        messages: [{ role: 'user', content: [{ type: 'text', text: refineUserText(base, conversation), ...CACHE }] }],
+      });
+      usages.push(usage);
 
-    const result = parseJson<{ reply: string; definition: ExperimentDefinition }>(text);
-    const updated = { ...result.definition, slug: definition.slug };
+      let result: { reply?: string; definition?: ExperimentDefinition };
+      try {
+        result = parseJson<{ reply: string; definition: ExperimentDefinition }>(text);
+      } catch (err) {
+        if (attempt === MAX_REPAIRS) throw err;
+        conversation = [...messages, { role: 'user', content:
+          `[Automatic check] Your reply could not be read as JSON (${err instanceof Error ? err.message : 'unknown error'}). `
+          + 'Return the reply and the complete definition again as valid JSON.' }];
+        continue;
+      }
+      if (!result.definition || typeof result.definition !== 'object') {
+        // A reply with no definition is an answer, not an edit: the experiment stays as it was.
+        return NextResponse.json({ definition, issues: validate(definition), reply: result.reply ?? '', usage: sumUsage(usages) });
+      }
+      reply = result.reply ?? reply;
+      candidate = autofix({ ...result.definition, slug: definition.slug }).definition;
+      remaining = errorsOf(candidate);
+      if (remaining.length === 0) {
+        return NextResponse.json({ definition: candidate, issues: validate(candidate), reply, usage: sumUsage(usages) });
+      }
+      // Repair the edited version, not the original: the change itself was wanted.
+      base = candidate;
+      conversation = [...messages, { role: 'assistant', content: reply }, { role: 'user', content:
+        '[Automatic check] The definition you returned does not run. Fix exactly these problems and return the reply and the complete corrected definition:\n'
+        + remaining.map(e => `- ${e}`).join('\n') }];
+    }
 
+    // Still not runnable. Never swap a working experiment for a broken one: the lecturer
+    // keeps what they had, and is told plainly that this change did not go through.
+    const before = errorsOf(definition);
+    if (candidate && before.length > 0 && remaining.length < before.length) {
+      // The original was broken too, and this is less broken: keep the progress.
+      return NextResponse.json({ definition: candidate, issues: validate(candidate), reply, usage: sumUsage(usages) });
+    }
     return NextResponse.json({
-      definition: updated,
-      issues: validate(updated),
-      reply: result.reply ?? '',
-      usage,
+      definition,
+      issues: validate(definition),
+      reply: `I could not make that change without breaking the experiment, so I left it exactly as it was. `
+        + 'Try describing the change differently, or in smaller steps.',
+      kept: true,
+      rejected: remaining,
+      usage: sumUsage(usages),
     });
   } catch (err) {
     return errorResponse(err);

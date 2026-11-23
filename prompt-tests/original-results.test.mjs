@@ -110,7 +110,8 @@ const def = (chartOver) => ({
   repetitions: 10,
   trial: {
     phases: [{ name: 'go', display: { kind: 'text', text: '{congruency}' }, awaitsResponse: true }],
-    response: { kind: 'choice', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] },
+    // Buttons that can give the right answer: the dry run refuses a task that never can.
+    response: { kind: 'choice', options: [{ value: 'congruent', label: 'A' }, { value: 'incongruent', label: 'B' }] },
     correct: { kind: 'matchesFactor', factor: 'congruency' },
   },
   store: ['congruency'],

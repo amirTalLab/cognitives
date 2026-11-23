@@ -49,6 +49,7 @@ function shortPath(path) {
   return rel && !rel.startsWith('..') ? rel.replace(/\\/g, '/') : path;
 }
 const { validate } = await import('../lib/experiment-runtime/validate.ts');
+const { autofix } = await import('../lib/experiment-runtime/autofix.ts');
 const { buildTrials, planStages, resolve: resolveBound } = await import('../lib/experiment-runtime/trials.ts');
 
 // ── Output ───────────────────────────────────────────────────────────────────
@@ -210,8 +211,15 @@ function report(issues) {
 }
 
 async function check(file) {
-  const { definition, path } = await readDefinition(file);
-  const issues = validate(definition);
+  const { definition: written, path } = await readDefinition(file);
+  // The same mechanical repairs the website applies, so the terminal never refuses what the
+  // site would run. Shown, so the file can be corrected at leisure; what is checked — and
+  // what publish saves — is the repaired version.
+  const { definition, fixes } = autofix(written);
+  const issues = [
+    ...fixes.map(message => ({ severity: 'warning', message: `fixed automatically: ${message}` })),
+    ...validate(definition),
+  ];
 
   say(`\n${c.dim(shortPath(path))}`);
   const errorCount = report(issues);
