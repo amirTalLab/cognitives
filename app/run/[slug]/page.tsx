@@ -17,6 +17,7 @@ import { buildTrials, planStages, resolve, type PlannedBlock } from '@/lib/exper
 import { previousAssignment } from '@/lib/experiment-runtime/store';
 import { DisplayView } from '@/lib/experiment-runtime/DisplayView';
 import { RunGuard } from '@/lib/experiment-runtime/RunGuard';
+import { PLAYTHROUGH_REPORT, checkSummary, isCheckRun, noteProblem } from '@/lib/experiment-runtime/playthrough';
 
 // 'main' is the definition's own design — the first block. 'stageIntro' and 'stageRun'
 // walk whatever `stages` lists after it: DRM's recall, serial order's distractor, SRT's
@@ -71,6 +72,10 @@ export default function RunPage({ params }: { params: Promise<{ slug: string }> 
     }
   }, [plan, stageIdx]);
 
+  // The playthrough check (/run/<slug>?check=1, opened hidden by /create): a robot takes a
+  // few trials of every block and reports what went wrong. Read once, on the client.
+  const [check] = useState(() => isCheckRun());
+
   useEffect(() => {
     // Caught as well as resolved: an unhandled rejection leaves the stage on 'loading',
     // which renders as an empty dark screen forever. A participant given a stale link
@@ -78,10 +83,65 @@ export default function RunPage({ params }: { params: Promise<{ slug: string }> 
     getDefinition(slug)
       .then(d => {
         setDef(d);
+        if (d && check) {
+          // Straight in, as a participant who pressed Begin. Nothing is written to session
+          // storage: it is shared with the lecturer's own preview in the same tab, and a
+          // check's name there would relabel the lecturer's answers. A check saves nothing
+          // anyway. A second sitting needs a real first one, so the check takes the sitting
+          // that stands alone.
+          const sitting = d.sessions?.find(x => !x.requires) ?? d.sessions?.[0];
+          if (sitting) setSession(sitting.id);
+          setStageIdx(0);
+          setStage(d.practice ? 'practice' : 'main');
+          return;
+        }
         setStage(d ? 'landing' : 'missing');
       })
       .catch(() => setStage('missing'));
-  }, [slug]);
+  }, [slug, check]);
+
+  // During a check, every screen between blocks passes by itself, and anything the page
+  // throws is noted rather than lost.
+  useEffect(() => {
+    if (!check) return;
+    const onError = (e: ErrorEvent) => noteProblem(`A script error during the run: ${e.message}`);
+    const onRejection = (e: PromiseRejectionEvent) => {
+      const reason = e.reason instanceof Error ? e.reason.message : String(e.reason);
+      // Saving is off during a check; a network hiccup elsewhere is not the experiment's fault.
+      if (/fetch|network|supabase/i.test(reason)) return;
+      noteProblem(`An error during the run: ${reason}`);
+    };
+    window.addEventListener('error', onError);
+    window.addEventListener('unhandledrejection', onRejection);
+    return () => {
+      window.removeEventListener('error', onError);
+      window.removeEventListener('unhandledrejection', onRejection);
+    };
+  }, [check]);
+
+  useEffect(() => {
+    if (!check) return;
+    if (stage === 'practiceDone') {
+      const t = setTimeout(() => setStage(stageIdx === 0 ? 'main' : 'stageRun'), 100);
+      return () => clearTimeout(t);
+    }
+    if (stage === 'stageIntro') {
+      const next = plan[stageIdx];
+      // The same step the intro's own button takes, practice first where the block has one.
+      const practises = !!next?.design.practice;
+      const t = setTimeout(() => setStage(practises ? 'stagePractice' : 'stageRun'), 100);
+      return () => clearTimeout(t);
+    }
+    if (stage === 'missing') {
+      window.parent?.postMessage({ type: PLAYTHROUGH_REPORT, slug, ok: false, blocks: 0, trials: 0,
+        problems: ['The experiment could not be loaded at all.'] }, window.location.origin);
+    }
+    if (stage === 'thanks') {
+      const { problems, trials } = checkSummary();
+      window.parent?.postMessage({ type: PLAYTHROUGH_REPORT, slug, ok: problems.length === 0, problems,
+        blocks: plan.length, trials }, window.location.origin);
+    }
+  }, [check, stage, stageIdx, plan, slug]);
 
   const rtl = language === 'he';
 
@@ -237,8 +297,8 @@ export default function RunPage({ params }: { params: Promise<{ slug: string }> 
 
   if (stage === 'practice') {
     return (
-      <RunGuard key="practice" slug={def.slug} where="practice" rtl={rtl} onSkip={() => setStage('practiceDone')}>
-        <Runner definition={def} design={plan[0]?.design} context={plan[0]?.context}
+      <RunGuard autoSkip={check} key="practice" slug={def.slug} where="practice" rtl={rtl} onSkip={() => setStage('practiceDone')}>
+        <Runner autopilot={check} definition={def} design={plan[0]?.design} context={plan[0]?.context}
           language={language} practice
           onComplete={() => setStage('practiceDone')} />
       </RunGuard>
@@ -291,8 +351,8 @@ export default function RunPage({ params }: { params: Promise<{ slug: string }> 
     // so an experiment whose opening block draws from it built no trials at all.
     const first = plan[0];
     return (
-      <RunGuard key="main" slug={def.slug} where={first.stage} rtl={rtl} onSkip={() => afterBlock([], 1)}>
-        <Runner definition={def} design={first.design} context={first.context}
+      <RunGuard autoSkip={check} key="main" slug={def.slug} where={first.stage} rtl={rtl} onSkip={() => afterBlock([], 1)}>
+        <Runner autopilot={check} definition={def} design={first.design} context={first.context}
           language={language}
           // Named only when there is more than one block, so a single-block experiment's
           // rows keep exactly the payload they had before stages existed.
@@ -322,9 +382,9 @@ export default function RunPage({ params }: { params: Promise<{ slug: string }> 
     const current = plan[stageIdx];
     if (!current) return null;
     return (
-      <RunGuard key={`stage-practice-${stageIdx}`} slug={def.slug} where={`${current.stage} (practice)`} rtl={rtl}
+      <RunGuard autoSkip={check} key={`stage-practice-${stageIdx}`} slug={def.slug} where={`${current.stage} (practice)`} rtl={rtl}
         onSkip={() => setStage('practiceDone')}>
-        <Runner definition={def} design={current.design}
+        <Runner autopilot={check} definition={def} design={current.design}
           context={current.context} language={language} practice
           onComplete={() => setStage('practiceDone')} />
       </RunGuard>
@@ -337,9 +397,9 @@ export default function RunPage({ params }: { params: Promise<{ slug: string }> 
     return (
       // Keyed by position, not by name: a stage group runs the same named block several
       // times, and a key that repeated would leave the previous pass's trials on screen.
-      <RunGuard key={`stage-${stageIdx}`} slug={def.slug} where={current.stage} rtl={rtl}
+      <RunGuard autoSkip={check} key={`stage-${stageIdx}`} slug={def.slug} where={current.stage} rtl={rtl}
         onSkip={() => afterBlock([], stageIdx + 1)}>
-        <Runner definition={def} design={current.design}
+        <Runner autopilot={check} definition={def} design={current.design}
           stage={current.stage} context={current.context} repetition={current.repetition}
           language={language}
           onComplete={completed => afterBlock(completed, stageIdx + 1)} />

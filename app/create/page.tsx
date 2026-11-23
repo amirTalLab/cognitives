@@ -23,6 +23,7 @@ import { uploadAssets } from '@/lib/experiment-runtime/assets';
 import { ValidationIssue } from '@/lib/experiment-runtime/validate';
 import { putPreview } from '@/lib/experiment-runtime/preview-store';
 import { SandboxSmokeTest, type SmokeResult } from '@/lib/experiment-runtime/CustomFrame';
+import { PlaythroughCheck, type PlaythroughResult } from '@/lib/experiment-runtime/PlaythroughCheck';
 import { SANDBOX_REPORT } from '@/lib/experiment-runtime/sandbox';
 import { publishDefinition } from '@/lib/experiment-runtime/store';
 import { listEditable, loadLive, type EditableExperiment } from '@/lib/experiment-runtime/registry';
@@ -194,6 +195,15 @@ export default function CreateProjectPage() {
   // fix does not spend money in a loop. Reset whenever the lecturer asks for something.
   const autoRepairs = useRef(0);
   const [smokeNonce, setSmokeNonce] = useState(0);
+  // The playthrough check: the whole experiment taken by a robot participant after every
+  // build and change. "checking" until it reports; publishing waits for it.
+  const [playCheck, setPlayCheck] = useState<'none' | 'checking' | 'ok' | 'failed'>('none');
+  const [playErrors, setPlayErrors] = useState<string[]>([]);
+  const [playNonce, setPlayNonce] = useState(0);
+  const playState = useRef<'none' | 'checking' | 'ok' | 'failed'>('none');
+  const playWaiters = useRef<(() => void)[]>([]);
+  // One automatic repair at a time: both checks can report in the same moment.
+  const repairing = useRef(false);
   const [usage, setUsage] = useState<UsageEntry[]>([]);
   // Unfinished work found in localStorage on load. Offered, never applied automatically —
   // silently dropping someone into a stale half-finished state is its own kind of broken.
@@ -617,6 +627,21 @@ export default function CreateProjectPage() {
         setFinishResult(`Not published — a custom display is failing:\n${sandboxErrors.join('\n')}\nUse "Fix it automatically" above, or describe the problem in the box below.`);
         return;
       }
+      // The experiment is taken from start to finish before students can get it. Still
+      // running: wait for it rather than refuse — it takes seconds.
+      if (playState.current === 'checking') {
+        setBusy('Finishing the automatic run-through…');
+        await new Promise<void>(resolve => {
+          playWaiters.current.push(resolve);
+          setTimeout(resolve, 180_000);
+        });
+        setBusy('Publishing…');
+      }
+      if (playState.current === 'failed') {
+        setFinishResult('Not published — taking the experiment automatically found problems. See "Automatic run-through" above: '
+          + 'use "Fix it automatically", or describe the problem in the box below.');
+        return;
+      }
       // Validated server-side first, then written from here — the browser holds the
       // Supabase client, and a definition that fails validation must never be saved.
       const check = await postJson<{ ok: boolean; error?: string }>(
@@ -711,10 +736,42 @@ export default function CreateProjectPage() {
     setSandboxErrors([]);
     setSmokeNonce(n => n + 1);
     setSandboxCheck(hasCustom(next) ? 'checking' : 'none');
+    // Every new version is taken from start to finish again.
+    repairing.current = false;
+    setPlayErrors([]);
+    setPlayNonce(n => n + 1);
+    setPlayCheck('checking');
+    playState.current = 'checking';
   }
+
+  /** Sends what the automatic run found back to the model, without the lecturer typing it. */
+  const repairPlaythrough = (errors: string[]) => {
+    repairing.current = true;
+    autoRepairs.current += 1;
+    refineDefinition([...messages, {
+      role: 'user',
+      content: '[Automatic check] Taking the experiment automatically, as a participant would, found these problems:\n'
+        + errors.map(e => `- ${e}`).join('\n') + '\n'
+        + 'Fix the cause each one names so every block runs from start to finish and every question can be answered. Change nothing else.',
+    }]);
+  };
+
+  const onPlayResult = (result: PlaythroughResult) => {
+    const state = result.ok ? 'ok' : 'failed';
+    setPlayCheck(state);
+    playState.current = state;
+    setPlayErrors(result.problems);
+    for (const wake of playWaiters.current.splice(0)) wake();
+    // Twice at most, and never for a run that only failed to report back — that says too
+    // little for a repair to act on, and would spend money guessing.
+    if (!result.ok && !result.timedOut && autoRepairs.current < 2 && !busy && !repairing.current) {
+      repairPlaythrough(result.problems);
+    }
+  };
 
   /** Sends the failure back to the model as a change request, without the lecturer typing it. */
   const repairSandbox = (errors: string[]) => {
+    repairing.current = true;
     autoRepairs.current += 1;
     refineDefinition([...messages, {
       role: 'user',
@@ -730,7 +787,7 @@ export default function CreateProjectPage() {
     setSandboxCheck('failed');
     setSandboxErrors(result.errors);
     // Twice at most: a script the model fixes at all, it fixes on the first or second go.
-    if (autoRepairs.current < 2 && !busy) repairSandbox(result.errors);
+    if (autoRepairs.current < 2 && !busy && !repairing.current) repairSandbox(result.errors);
   };
 
   // Failures found while the lecturer clicks through the preview — a trial the smoke test
@@ -743,7 +800,9 @@ export default function CreateProjectPage() {
       const where = `phase "${data.phase}"${data.practice ? ' (practice)' : ''}`;
       const line = data.problem === 'blank'
         ? `The custom display in ${where} showed NOTHING on screen in the preview. ${String(data.message).slice(0, 500)}`
-        : `The custom display in ${where} failed in the preview: ${String(data.message).slice(0, 500)}`;
+        : data.problem === 'crash'
+          ? `In the preview, ${String(data.phase)}: ${String(data.message).slice(0, 500)}`
+          : `The custom display in ${where} failed in the preview: ${String(data.message).slice(0, 500)}`;
       setSandboxErrors(prev => (prev.includes(line) ? prev : [...prev, line]));
       setSandboxCheck('failed');
     };
@@ -756,8 +815,9 @@ export default function CreateProjectPage() {
     if (!text) return;
     // What the preview itself saw goes with the request. "I can't see the dots" names the
     // symptom; the frame's own report names the cause. Without it the model can only guess.
-    const seen = definition && sandboxErrors.length
-      ? `\n\n[Automatic note: what the preview recorded while this was being tried:\n${sandboxErrors.map(e => `- ${e}`).join('\n')}\nFix the cause these name.]`
+    const recorded = [...sandboxErrors, ...playErrors];
+    const seen = definition && recorded.length
+      ? `\n\n[Automatic note: what the preview recorded while this was being tried:\n${recorded.map(e => `- ${e}`).join('\n')}\nFix the cause these name.]`
       : '';
     const next: ChatMessage[] = [...messages, { role: 'user', content: text + seen }];
     setMessages(next);
@@ -1413,6 +1473,49 @@ export default function CreateProjectPage() {
                         </p>
                         {!busy && (
                           <button onClick={() => repairSandbox(sandboxErrors)} className={`${BTN} mt-3`}>
+                            Fix it automatically
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* The whole experiment, taken by a robot participant after every change: every
+                block, a few trials each, answered as a participant would. A problem is sent
+                back for repair before the lecturer has to find it, and publishing waits. */}
+            {definition && playCheck === 'checking' && (
+              <PlaythroughCheck key={playNonce} definition={definition} onResult={onPlayResult} />
+            )}
+            {definition && playCheck !== 'none' && (
+              <div data-testid="playthrough-panel"
+                className={`bg-gray-900 border rounded-2xl p-4 ${playErrors.length ? 'border-amber-500/40' : 'border-gray-700'}`}>
+                <div className="flex items-start gap-3">
+                  {playCheck === 'checking'
+                    ? <Loader2 className="w-4 h-4 text-gray-400 animate-spin flex-shrink-0 mt-0.5" />
+                    : playErrors.length
+                      ? <XCircle className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
+                      : <Check className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />}
+                  <div className="flex-1 text-sm">
+                    {playCheck === 'checking' && (
+                      <p className="text-gray-400">Automatic run-through: taking the experiment as a participant would, every block…</p>
+                    )}
+                    {playCheck === 'ok' && (
+                      <p className="text-gray-400">Automatic run-through: every block runs from start to finish and every question can be answered.</p>
+                    )}
+                    {playCheck === 'failed' && (
+                      <>
+                        <p className="text-amber-300 mb-1">Automatic run-through found something to fix:</p>
+                        <ul className="text-amber-200 list-disc pl-5 space-y-1">
+                          {playErrors.map((e, i) => <li key={i}>{e}</li>)}
+                        </ul>
+                        <p className="text-xs text-gray-500 mt-2">
+                          {busy ? 'Repairing…' : 'Publishing waits until this is fixed.'}
+                        </p>
+                        {!busy && (
+                          <button onClick={() => repairPlaythrough(playErrors)} className={`${BTN} mt-3`}>
                             Fix it automatically
                           </button>
                         )}

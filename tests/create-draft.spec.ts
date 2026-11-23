@@ -316,7 +316,8 @@ test('publishing sends the edited instructions, not the generated ones', async (
     });
   });
   await page.getByRole('button', { name: 'Finish & publish' }).click();
-  await expect(page.getByText(/stopped for the test/)).toBeVisible();
+  // Publishing first waits for the automatic run-through, which takes a few seconds.
+  await expect(page.getByText(/stopped for the test/)).toBeVisible({ timeout: 60_000 });
 
   expect(published).toContain('הוראות שנערכו ביד.');
 });
@@ -484,7 +485,8 @@ test('publishing sends the definition to the password-checked function, with the
   });
 
   await page.getByRole('button', { name: 'Finish & publish' }).click();
-  await expect(page.getByText(/Published\.|Supabase is not configured/)).toBeVisible();
+  // Publishing first waits for the automatic run-through, which takes a few seconds.
+  await expect(page.getByText(/Published\.|Supabase is not configured/)).toBeVisible({ timeout: 60_000 });
   if (!sent.length && databaseOff.value) {
     test.info().annotations.push({ type: 'note', description: 'Supabase is not configured on this server, so no request could be checked.' });
     return;
@@ -547,7 +549,8 @@ test('publishing sends the edited title', async ({ page }) => {
     });
   });
   await page.getByRole('button', { name: 'Finish & publish' }).click();
-  await expect(page.getByText(/stopped for the test/)).toBeVisible();
+  // Publishing first waits for the automatic run-through, which takes a few seconds.
+  await expect(page.getByText(/stopped for the test/)).toBeVisible({ timeout: 60_000 });
 
   expect(JSON.parse(published).definition.title).toBe('Letters in Memory');
 });

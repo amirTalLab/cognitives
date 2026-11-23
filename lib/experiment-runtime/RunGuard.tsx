@@ -16,10 +16,14 @@
 
 import { Component, type ReactNode } from 'react';
 import { SANDBOX_REPORT } from './sandbox';
+import { isCheckRun, noteProblem } from './playthrough';
 
 /** Sends a problem up to /create when this run is inside its preview or its check frame. */
 export function reportProblem(problem: { slug: string; where: string; message: string; kind?: string }) {
-  if (typeof window === 'undefined' || window.parent === window) return;
+  if (typeof window === 'undefined') return;
+  // The playthrough check gathers its findings into one report at the end.
+  if (isCheckRun()) { noteProblem(`${problem.where}: ${problem.message}`); return; }
+  if (window.parent === window) return;
   try {
     window.parent.postMessage({
       type: SANDBOX_REPORT,
@@ -41,6 +45,8 @@ interface Props {
   rtl: boolean;
   /** Moves on as though the block had finished. */
   onSkip: () => void;
+  /** Move on without waiting for a press — the playthrough check has nobody to press it. */
+  autoSkip?: boolean;
   children: ReactNode;
 }
 
@@ -59,6 +65,7 @@ export class RunGuard extends Component<Props, State> {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`Block "${this.props.where}" stopped with an error:`, error);
     reportProblem({ slug: this.props.slug, where: this.props.where, message: `The block crashed: ${message}` });
+    if (this.props.autoSkip) setTimeout(() => this.props.onSkip(), 50);
   }
 
   render() {

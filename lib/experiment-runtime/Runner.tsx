@@ -22,6 +22,10 @@ import { DisplayView, SEED_KEY, ASSET_BASE_KEY, LANGUAGE_KEY, positionedPlace } 
 import { PHASE_COMPONENT_MAP } from './components';
 import { CustomFrame } from './CustomFrame';
 import { SANDBOX_REPORT, phaseBlankAfter, type SandboxMessage } from './sandbox';
+import {
+  autopilotAnswer, brokenText, noteProblem, noteTrial,
+  CHECK_ANSWER_AFTER_MS, CHECK_MAX_BLOCK_MS, CHECK_MAX_PHASE_MS, CHECK_PRACTICE_TRIALS, CHECK_TRIALS,
+} from './playthrough';
 import { saveTrial } from './store';
 
 /** One completed trial, ready to be stored. */
@@ -57,6 +61,11 @@ interface RunnerProps {
   language: 'he' | 'en';
   practice?: boolean;
   onComplete: (rows: TrialRow[]) => void;
+  /**
+   * The playthrough check rather than a participant: a few trials, answered automatically,
+   * shortened, and saved nowhere. See playthrough.ts.
+   */
+  autopilot?: boolean;
   /** Raised when a save fails, so the page can warn rather than lose data silently. */
   onSaveFailure?: () => void;
 }
@@ -118,11 +127,14 @@ type Feedback = { correct: boolean | null; message?: { en: string; he: string } 
 
 export function Runner({
   definition, design: stageDesign, stage, context, repetition, language,
-  practice = false, onComplete, onSaveFailure,
+  practice = false, onComplete, onSaveFailure, autopilot = false,
 }: RunnerProps) {
   // One block: the definition's own design unless a stage supplies its own.
   const design: TrialDesign = stageDesign ?? definition;
-  const [trials] = useState<Trial[]>(() => buildTrials(design, { practice, context }));
+  const [trials] = useState<Trial[]>(() => {
+    const built = buildTrials(design, { practice, context });
+    return autopilot ? built.slice(0, practice ? CHECK_PRACTICE_TRIALS : CHECK_TRIALS) : built;
+  });
   const [trialIdx, setTrialIdx] = useState(0);
   const [phaseIdx, setPhaseIdx] = useState(0);
   const [feedback, setFeedback] = useState<null | Feedback>(null);
@@ -165,6 +177,19 @@ export function Runner({
   // One handoff per BLOCK. A timed block can run out in the same instant as its last trial
   // finishes, and completing twice would append this block's rows to the run twice.
   const ended = useRef(false);
+
+  // A block with no trials at all — a pool that came out empty, a practice of zero — hands
+  // over at once. It used to render nothing and wait for ever: a dark screen with no way on,
+  // which is exactly the failure a participant cannot report.
+  useEffect(() => {
+    if (trials.length === 0 && !ended.current) {
+      ended.current = true;
+      if (autopilot) noteProblem(`A block${stage ? ` ("${stage}")` : ''}${practice ? ' (practice)' : ''} has no trials, so it was skipped.`);
+      onComplete([]);
+    }
+    // Once, for the block as built.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const trial = trials[trialIdx];
   // Displays that draw something random (array layouts) read the seed from here, so a
@@ -225,8 +250,8 @@ export function Runner({
       setIti(false);
       settled.current = false;
       advancing.current = false;
-    }, design.trial.itiMs ?? 300);
-  }, [trialIdx, trials.length, onComplete, design.trial.itiMs]);
+    }, autopilot ? Math.min(design.trial.itiMs ?? 300, 200) : design.trial.itiMs ?? 300);
+  }, [trialIdx, trials.length, onComplete, design.trial.itiMs, autopilot]);
 
   const finishTrial = useCallback((early = false) => {
     // `ended` as well as `settled`: once a timed block has handed its rows over, a press
@@ -329,7 +354,9 @@ export function Runner({
     // tab halfway still contributes the trials they finished. Practice is written too,
     // flagged, because a dropout pattern during practice is worth being able to see —
     // unless the definition says practice is not recorded.
-    if (kept && !(practice && design.practice?.record === false)) {
+    if (autopilot) noteTrial();
+    // A check saves nothing: it is a robot, and its rows would sit among the class's.
+    if (!autopilot && kept && !(practice && design.practice?.record === false)) {
       for (const row of emitted) {
         void saveTrial({
           slug: definition.slug,
@@ -365,7 +392,7 @@ export function Runner({
       return;
     }
     advance();
-  }, [definition, design, stage, repetition, trial, practice, steps, advance, onSaveFailure]);
+  }, [definition, design, stage, repetition, trial, practice, steps, advance, onSaveFailure, autopilot]);
 
   // A block measured in time: it ends when the clock runs out, mid-trial if need be. The
   // trial in flight is abandoned rather than recorded — nobody answered it, and a filled
@@ -377,7 +404,7 @@ export function Runner({
   const [remainingMs, setRemainingMs] = useState(design.endsAfterMs ?? 0);
 
   useEffect(() => {
-    const total = design.endsAfterMs;
+    const total = autopilot && design.endsAfterMs ? Math.min(design.endsAfterMs, CHECK_MAX_BLOCK_MS) : design.endsAfterMs;
     if (!total || practice) return;
     const startedAt = performance.now();
     const tick = setInterval(() => {
@@ -390,7 +417,7 @@ export function Runner({
       }
     }, 200);
     return () => clearInterval(tick);
-  }, [design.endsAfterMs, practice, onComplete]);
+  }, [design.endsAfterMs, practice, onComplete, autopilot]);
 
   // A trial ends when its last phase has played. Without this the phase index walks past the
   // end of the list, `phase` becomes undefined, and the runner renders nothing for ever — a
@@ -421,10 +448,11 @@ export function Runner({
       if (phase.startsClock) clock.current = performance.now();
       return;
     }
-    const ms = trial ? phaseDuration(phase, trial, phaseIdx) : 0;
+    const full = trial ? phaseDuration(phase, trial, phaseIdx) : 0;
+    const ms = autopilot ? Math.min(full, CHECK_MAX_PHASE_MS) : full;
     const timer = setTimeout(() => setPhaseIdx(i => i + 1), ms);
     return () => clearTimeout(timer);
-  }, [phaseIdx, trialIdx, phase, feedback, iti, trial, steps]);
+  }, [phaseIdx, trialIdx, phase, feedback, iti, trial, steps, autopilot]);
 
   // A response phase with a time limit ends on its own, answered "none" — which is a miss on
   // a go trial and the correct answer on a catch or no-go trial.
@@ -451,9 +479,10 @@ export function Runner({
   // Messages from `trial.feedback` clear themselves.
   useEffect(() => {
     if (!feedback?.message) return;
-    const timer = setTimeout(advance, design.trial.feedback?.durationMs ?? 800);
+    const shown = design.trial.feedback?.durationMs ?? 800;
+    const timer = setTimeout(advance, autopilot ? Math.min(shown, 300) : shown);
     return () => clearTimeout(timer);
-  }, [feedback, advance, design.trial.feedback]);
+  }, [feedback, advance, design.trial.feedback, autopilot]);
 
   function answer(value: string) {
     if (inEarlyWindow) { finishTrial(true); return; }
@@ -486,6 +515,53 @@ export function Runner({
     if (phaseIdx + 1 < phases.length) setPhaseIdx(i => i + 1);
     else finishTrial();
   }
+
+  // ── The playthrough check ────────────────────────────────────────────────────
+  //
+  // What is on screen is read shortly after each screen appears, and a response screen is
+  // answered the way a participant would. Only in a check: a participant's run never
+  // reaches any of this.
+  const stageArea = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!autopilot || !trial || !phase || iti) return;
+    const where = `${stage ? `Block "${stage}"` : 'The first block'}${practice ? ' (practice)' : ''}, phase "${phase.name}"`;
+    const look = setTimeout(() => {
+      const el = stageArea.current;
+      if (!el) return;
+      const bad = brokenText(el.innerText ?? '');
+      if (bad) noteProblem(`${where} shows "${bad}" on screen — a value that never arrived. Check the references it displays.`);
+      if (el.querySelector('[data-display="unknown"]')) {
+        noteProblem(`${where} uses a display kind this site cannot draw, so it shows a notice instead of the stimulus.`);
+      }
+    }, 120);
+    return () => clearTimeout(look);
+  }, [autopilot, trialIdx, phaseIdx, feedback, iti, trial, phase, stage, practice]);
+
+  useEffect(() => {
+    if (!autopilot || !trial || !phase || iti) return;
+    // Practice feedback waits for "Next".
+    if (feedback && !feedback.message) {
+      const next = setTimeout(advance, 150);
+      return () => clearTimeout(next);
+    }
+    if (feedback) return;
+    const bound = steps.find(s => s.phase === phase.name);
+    if (!phase.awaitsResponse || !bound) return;
+    // A script or component answers for itself; the sandbox check tests those. Here they are
+    // only moved past, so the rest of the experiment gets checked too.
+    const self = !!phase.custom?.responds || !!phase.component;
+    const timer = setTimeout(() => {
+      const el = stageArea.current;
+      if (!self && el && !el.querySelector('button, input, textarea, select, canvas, [role="slider"]')) {
+        noteProblem(`${stage ? `Block "${stage}"` : 'The first block'}${practice ? ' (practice)' : ''}, phase "${phase.name}" `
+          + 'waits for an answer but shows no way to give one — no button, no box to type in.');
+      }
+      answer(self ? NO_RESPONSE : autopilotAnswer(design, trial, bound));
+    }, self ? CHECK_MAX_PHASE_MS : CHECK_ANSWER_AFTER_MS);
+    return () => clearTimeout(timer);
+    // `answer` is re-created every render; this phase of this trial is what it acts on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autopilot, trialIdx, phaseIdx, feedback, iti]);
 
   // Keyboard shortcuts, where the definition supplies them. Buttons remain the primary
   // route — students take these on phones, so keys can only ever be an accelerator.
@@ -534,7 +610,9 @@ export function Runner({
         // and passed up to /create when this runs inside its preview, which repairs it.
         sandboxPayload.current = { ...sandboxPayload.current, display_error: message.message };
         console.error(`Custom display "${phase.name}" failed:`, message.message);
-        if (window.parent !== window) {
+        // Not from the playthrough check: custom displays are the custom-display check's to
+        // report, and a second report of the same crash would start a second repair.
+        if (!autopilot && window.parent !== window) {
           window.parent.postMessage(
             { type: SANDBOX_REPORT, problem: 'error', slug: definition.slug, phase: phase.name, practice, message: message.message },
             window.location.origin,
@@ -552,7 +630,9 @@ export function Runner({
         // because otherwise this failure leaves no trace at all.
         sandboxPayload.current = { ...sandboxPayload.current, display_blank: true };
         console.warn(`Custom display "${phase.name}" showed nothing:`, message.message);
-        if (window.parent !== window) {
+        // Not from the playthrough check: custom displays are the custom-display check's to
+        // report, and a second report of the same crash would start a second repair.
+        if (!autopilot && window.parent !== window) {
           window.parent.postMessage(
             { type: SANDBOX_REPORT, problem: 'blank', slug: definition.slug, phase: phase.name, practice, message: message.message },
             window.location.origin,
@@ -599,7 +679,7 @@ export function Runner({
       {/* min-h-0, or a stimulus taller than the space left grows the column instead of
           being fitted into it — and a centred column that overflows is cut at BOTH ends,
           with the scrollbar the only way to reach either. */}
-      <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-10 px-6">
+      <div ref={stageArea} className="flex-1 min-h-0 flex flex-col items-center justify-center gap-10 px-6">
         {/* A phase the runtime cannot declare — the participant authors the stimulus, or the
             display is a matter of frame timing. It answers the trial itself, so the ordinary
             response controls stay off. An unknown name renders a message rather than nothing:

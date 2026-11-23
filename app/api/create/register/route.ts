@@ -47,56 +47,72 @@ export async function POST(req: NextRequest) {
     const done: string[] = [];
     const skipped: string[] = [];
 
-    // ── app/page.tsx ──────────────────────────────────────────────────────────
-    const pagePath = join(root, 'app', 'page.tsx');
-    let page = await readFile(pagePath, 'utf8');
-
-    if (page.includes(`id: '${slug}'`)) {
-      skipped.push('already listed on the homepage');
-    } else {
-      // Without href, a definition-backed card links to /{slug} — a route that does not
-      // exist, because definitions all run at /run/{slug}.
-      const href = target === 'code' ? '' : `, href: '/run/${slug}'`;
-      const entry = `  { id: '${slug}', title: '${t}', titleHe: '${tHe}', icon: ${DEFAULT_ICON}, color: 'text-purple-400'${href} },\n`;
-      const anchor = page.indexOf('];', page.indexOf('const EXPERIMENTS'));
-      if (anchor === -1) throw new StagingError('Could not find the EXPERIMENTS array in app/page.tsx.');
-      page = page.slice(0, anchor) + entry + page.slice(anchor);
-      done.push('added to the homepage experiment list');
-
-      // Add the slug to its category row so the card actually renders.
-      const catLine = new RegExp(`(\\{ name: '${cat}',[^}]*ids: \\[)([^\\]]*)(\\])`);
-      if (catLine.test(page)) {
-        page = page.replace(catLine, (_m, head, ids, tail) => {
-          const list = ids.trim();
-          return `${head}${list ? `${list}, ` : ''}'${slug}'${tail}`;
-        });
-        done.push(`filed under ${cat}`);
-      } else {
-        skipped.push(`no category row named "${cat}" — the card will not show until it is added to CATEGORIES`);
-      }
-
-      await writeFile(pagePath, page, 'utf8');
+    // ── A definition needs no source edits at all ─────────────────────────────
+    //
+    // A published definition is listed on the homepage by catalogue() in lib/experiments.ts,
+    // which merges published rows in at request time, and middleware.ts treats everything
+    // under /run/ as an experiment with no list to keep. Editing source files here used to be
+    // how a card appeared; now it is only a way to break them — this route once wrote a card
+    // into the middle of a function in app/page.tsx, after the list it was looking for had
+    // moved, and the homepage stopped compiling.
+    if (target !== 'code') {
+      done.push('listed on the homepage automatically once published, and lockable from there');
+      return NextResponse.json({ done, skipped });
     }
 
-    // ── middleware.ts ─────────────────────────────────────────────────────────
+    // ── lib/experiments.ts (hand-built pages only) ───────────────────────────
+    const listPath = join(root, 'lib', 'experiments.ts');
+    let list = await readFile(listPath, 'utf8');
+
+    if (list.includes(`id: '${slug}'`)) {
+      skipped.push('already listed on the homepage');
+    } else {
+      // Anchored on the list's own declaration and its own closing line. Either missing means
+      // the file has changed shape, and a guess is how a file gets corrupted: it is left alone.
+      const declared = list.indexOf('export const EXPERIMENTS');
+      const closing = declared === -1 ? -1 : list.indexOf('\n];', declared);
+      if (closing === -1) {
+        skipped.push('could not find the experiment list in lib/experiments.ts, so it was left untouched — add the card by hand');
+      } else {
+        const entry = `\n  { id: '${slug}', title: '${t}', titleHe: '${tHe}', icon: ${DEFAULT_ICON}, color: 'text-purple-400' },`;
+        list = list.slice(0, closing) + entry + list.slice(closing);
+        done.push('added to the homepage experiment list');
+
+        // Add the slug to its category row so the card actually renders.
+        const catLine = new RegExp(`(\\{ name: '${cat}',[^}]*ids: \\[)([^\\]]*)(\\])`);
+        if (catLine.test(list)) {
+          list = list.replace(catLine, (_m, head, ids, tail) => {
+            const current = ids.trim();
+            return `${head}${current ? `${current}, ` : ''}'${slug}'${tail}`;
+          });
+          done.push(`filed under ${cat}`);
+        } else {
+          skipped.push(`no category row named "${cat}" — the card will not show until it is added to CATEGORIES`);
+        }
+        await writeFile(listPath, list, 'utf8');
+      }
+    }
+
+    // ── middleware.ts (hand-built pages only) ────────────────────────────────
     const mwPath = join(root, 'middleware.ts');
     let mw = await readFile(mwPath, 'utf8');
 
     if (mw.includes(`'${slug}'`)) {
       skipped.push('already in the middleware lock list');
     } else {
-      const setAnchor = mw.indexOf(']);', mw.indexOf('EXPERIMENT_SLUGS'));
-      const matchAnchor = mw.indexOf('  ],', mw.indexOf('matcher:'));
+      const setStart = mw.indexOf('const EXPERIMENT_SLUGS');
+      const setAnchor = setStart === -1 ? -1 : mw.indexOf(']);', setStart);
+      const matchStart = mw.indexOf('matcher:');
+      const matchAnchor = matchStart === -1 ? -1 : mw.indexOf('  ],', matchStart);
       if (setAnchor === -1 || matchAnchor === -1) {
-        throw new StagingError('Could not find the slug list in middleware.ts.');
+        skipped.push('could not find the slug lists in middleware.ts, so it was left untouched — lock/unlock needs adding by hand');
+      } else {
+        // Insert into the matcher first: editing the earlier offset would shift the later one.
+        mw = mw.slice(0, matchAnchor) + `    '/${slug}/:path*',\n` + mw.slice(matchAnchor);
+        mw = mw.slice(0, setAnchor) + `  '${slug}',\n` + mw.slice(setAnchor);
+        await writeFile(mwPath, mw, 'utf8');
+        done.push('lock/unlock enabled');
       }
-      // Insert into the matcher first: editing the earlier offset would shift the later one.
-      // Definitions are matched under /run/, which is where they actually serve from.
-      const route = target === 'code' ? `/${slug}` : `/run/${slug}`;
-      mw = mw.slice(0, matchAnchor) + `    '${route}/:path*',\n` + mw.slice(matchAnchor);
-      mw = mw.slice(0, setAnchor) + `  '${slug}',\n` + mw.slice(setAnchor);
-      await writeFile(mwPath, mw, 'utf8');
-      done.push('lock/unlock enabled');
     }
 
     return NextResponse.json({ done, skipped });
