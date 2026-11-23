@@ -152,6 +152,9 @@ export default function CreateProjectPage() {
 
   const [stage, setStage] = useState<Stage>('upload');
   const [busy, setBusy] = useState<string | null>(null);
+  // The step that last ran, so "Try again" can repeat it after a failure — the work before
+  // it is kept, and the lecturer does not have to find the right button again.
+  const lastStep = useRef<{ label: string; fn: () => Promise<void> } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [canWriteFiles, setCanWriteFiles] = useState(false);
@@ -389,6 +392,7 @@ export default function CreateProjectPage() {
 
   /** Wraps an async stage transition with the shared busy/error handling. */
   const run = useCallback(async (label: string, fn: () => Promise<void>) => {
+    lastStep.current = { label, fn };
     setBusy(label);
     setError(null);
     try {
@@ -512,27 +516,71 @@ export default function CreateProjectPage() {
    * shares with this page.
    */
   const generateDefinition = () => run('Designing the experiment…', async () => {
-    const result = await postJson<{
-      definition: ExperimentDefinition; issues: ValidationIssue[]; repairs: number; usage?: Usage;
-    }>('/api/create/definition', { spec, assets });
-
+    type Built = { definition: ExperimentDefinition; issues: ValidationIssue[]; repairs: number; usage?: Usage };
+    let result: Built;
+    try {
+      result = await postJson<Built>('/api/create/definition', { spec, assets });
+    } catch (err) {
+      // A request that failed as a request — the server ran out of time, the model was busy
+      // or its answer came out too long — is worth one more go by itself, asked to be
+      // compact. A refusal (no key, wrong password) is not, and is shown as it is.
+      const message = err instanceof Error ? err.message : '';
+      if (!/ran out of time|Request failed \(5|overloaded|too long|Failed to fetch|NetworkError|timed out|did not return|could not be parsed/i.test(message)) throw err;
+      setBusy('That took too long — building it again, more compactly…');
+      result = await postJson<Built>('/api/create/definition', { spec, assets, compact: true });
+    }
     meter('Generate definition', 'strong', result.usage);
-    setDefinition(result.definition);
-    resetSandboxCheck(result.definition);
-    setIssues(result.issues);
-    putPreview(result.definition);
+
+    // Problems the build could not fix in its own time are repaired here, each round in a
+    // fresh request with a fresh clock, before the lecturer sees anything.
+    let current = result.definition;
+    let issuesNow = result.issues;
+    let errorsLeft = issuesNow.filter(i => i.severity === 'error').map(i => i.message);
+    for (let round = 0; round < 2 && errorsLeft.length > 0; round++) {
+      setBusy(`Finishing the build — fixing ${errorsLeft.length} remaining problem${errorsLeft.length > 1 ? 's' : ''}…`);
+      try {
+        const fix = await postJson<{ definition: ExperimentDefinition; issues: ValidationIssue[]; usage?: Usage; kept?: boolean }>(
+          '/api/create/refine', {
+            definition: current,
+            messages: [{
+              role: 'user',
+              content: '[Automatic check] The definition does not run yet. Fix exactly these problems and change nothing else:\n'
+                + errorsLeft.map(e => `- ${e}`).join('\n'),
+            }],
+          });
+        meter('Auto-repair', 'strong', fix.usage);
+        if (fix.kept) break;
+        current = fix.definition;
+        issuesNow = fix.issues;
+        errorsLeft = issuesNow.filter(i => i.severity === 'error').map(i => i.message);
+      } catch {
+        break; // what there is so far is still shown, with its problems named
+      }
+    }
+
+    setDefinition(current);
+    resetSandboxCheck(current);
+    setIssues(issuesNow);
+    putPreview(current);
     setStaged(true);
     setPreviewNonce(n => n + 1);
-    setNotes((result.definition.simplifications ?? [])
+    setNotes((current.simplifications ?? [])
       .map(s => `${s.what} — ${s.why}`).join('\n'));
-    setProblems(result.issues.filter(i => i.severity === 'error').map(i => i.message));
-    setCompileState(result.issues.some(i => i.severity === 'error')
-      ? { ok: false, message: 'The definition has problems — see above.' }
-      : { ok: true, message: result.repairs
-          ? `Valid, after ${result.repairs} automatic correction.`
+    setProblems(errorsLeft);
+    setCompileState(errorsLeft.length
+      ? { ok: false, message: 'Almost there — a few things still need fixing (listed above). Press "Fix it automatically" or describe the change in the box below.' }
+      : { ok: true, message: result.repairs || current !== result.definition
+          ? 'Valid, after automatic corrections.'
           : 'Valid and ready to run.' });
     setStage('refine');
   });
+
+  /** Sends the remaining problems back once more, on the lecturer's press. */
+  const repairProblems = () => refineDefinition([...messages, {
+    role: 'user',
+    content: '[Automatic check] The definition does not run yet. Fix exactly these problems and change nothing else:\n'
+      + problems.map(e => `- ${e}`).join('\n'),
+  }]);
 
   const generateCode = () => run('Writing the experiment… this takes a few minutes', async () => {
     const result = await postJson<GenerateResponse & { usage?: Usage; problems?: string[] }>(
@@ -727,7 +775,9 @@ export default function CreateProjectPage() {
     setIssues(result.issues);
     putPreview(result.definition);
     setPreviewNonce(n => n + 1);
-    setProblems(result.issues.filter(i => i.severity === 'error').map(i => i.message));
+    const left = result.issues.filter(i => i.severity === 'error').map(i => i.message);
+    setProblems(left);
+    if (left.length === 0) setCompileState({ ok: true, message: 'Valid and ready to run.' });
     resetSandboxCheck(result.definition);
   });
 
@@ -1034,9 +1084,21 @@ export default function CreateProjectPage() {
           </div>
         )}
 
+        {/* Amber, not red, and never a dead end: what was done before is kept, and the step
+            that failed can be repeated with one press. */}
         {error && (
-          <div className="mb-6 p-4 rounded-2xl border border-red-500/40 bg-red-500/10 text-red-300 text-sm whitespace-pre-wrap">
+          <div data-testid="step-error" className="mb-6 p-4 rounded-2xl border border-amber-400/40 bg-amber-500/10 text-amber-200 text-sm whitespace-pre-wrap">
+            <p className="font-semibold text-amber-300 mb-1">That step did not finish.</p>
             {error}
+            {lastStep.current && !busy && (
+              <div className="mt-3">
+                <button onClick={() => { const step = lastStep.current; if (step) void run(step.label, step.fn); }}
+                  className="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-gray-900 font-semibold">
+                  Try again
+                </button>
+                <span className="ml-3 text-xs text-amber-200/70">Nothing done so far is lost.</span>
+              </div>
+            )}
           </div>
         )}
 
@@ -1440,8 +1502,11 @@ export default function CreateProjectPage() {
                   {problems.map((p, i) => <li key={i}>{p}</li>)}
                 </ul>
                 <p className="text-xs text-gray-500 mt-3">
-                  Regenerate from spec, or ask for the missing piece in the box below.
+                  {definition ? 'Fix it automatically, or describe the change in the box below.' : 'Regenerate from spec, or ask for the missing piece in the box below.'}
                 </p>
+                {definition && !busy && (
+                  <button onClick={repairProblems} className={`${BTN} mt-3`}>Fix it automatically</button>
+                )}
               </div>
             )}
 
@@ -1451,12 +1516,12 @@ export default function CreateProjectPage() {
               <SandboxSmokeTest key={smokeNonce} definition={definition} onResult={onSmokeResult} />
             )}
             {definition && sandboxCheck !== 'none' && (
-              <div className={`bg-gray-900 border rounded-2xl p-4 ${sandboxErrors.length ? 'border-red-500/40' : 'border-gray-700'}`}>
+              <div className={`bg-gray-900 border rounded-2xl p-4 ${sandboxErrors.length ? 'border-amber-400/40' : 'border-gray-700'}`}>
                 <div className="flex items-start gap-3">
                   {sandboxCheck === 'checking'
                     ? <Loader2 className="w-4 h-4 text-gray-400 animate-spin flex-shrink-0 mt-0.5" />
                     : sandboxErrors.length
-                      ? <XCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
+                      ? <XCircle className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
                       : <Check className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />}
                   <div className="flex-1 text-sm">
                     {sandboxCheck === 'checking' && <p className="text-gray-400">Testing the custom display…</p>}
@@ -1465,7 +1530,7 @@ export default function CreateProjectPage() {
                     )}
                     {sandboxErrors.length > 0 && (
                       <>
-                        <ul className="text-red-300 list-disc pl-5 space-y-1">
+                        <ul className="text-amber-200 list-disc pl-5 space-y-1">
                           {sandboxErrors.map((e, i) => <li key={i}>{e}</li>)}
                         </ul>
                         <p className="text-xs text-gray-500 mt-2">
@@ -1527,12 +1592,12 @@ export default function CreateProjectPage() {
             )}
 
             {compileState && (
-              <div className={`bg-gray-900 border rounded-2xl p-4 ${compileState.ok ? 'border-gray-700' : 'border-red-500/40'}`}>
+              <div className={`bg-gray-900 border rounded-2xl p-4 ${compileState.ok ? 'border-gray-700' : 'border-amber-400/40'}`}>
                 <div className="flex items-start gap-3">
                   {compileState.ok
                     ? <Check className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-                    : <XCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />}
-                  <p className={`text-sm whitespace-pre-wrap ${compileState.ok ? 'text-gray-400' : 'text-red-300'}`}>
+                    : <XCircle className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />}
+                  <p className={`text-sm whitespace-pre-wrap ${compileState.ok ? 'text-gray-400' : 'text-amber-200'}`}>
                     {compileState.message}
                   </p>
                 </div>

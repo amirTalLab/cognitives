@@ -24,6 +24,20 @@ const SCHEMA_PATH = 'lib/experiment-runtime/schema.ts';
  */
 const MAX_REPAIRS = 2;
 
+/**
+ * Time this request allows itself before it stops starting new model calls. The platform
+ * kills a request at 300s and the browser then shows a bare "ran out of time" — the
+ * expensive work done so far is lost. A model call can take ~90s, so no new one starts
+ * after this; whatever the request has is returned, and the browser carries on repairing in
+ * a fresh request with a fresh clock.
+ */
+const TIME_BUDGET_MS = 150_000;
+
+/** Added to the prompt when an answer was cut off, or when the browser asks for a compact build. */
+const COMPACT = `
+
+KEEP THE DEFINITION COMPACT. A previous attempt was too long to finish. Use the fewest pool items the design needs (a classroom version: 8–24 items, not hundreds), short instruction texts, no repeated boilerplate, and at most three charts. The design itself must stay the same.`;
+
 function sumUsage(parts: Usage[]): Usage {
   return parts.reduce((a, u) => ({
     input: a.input + u.input,
@@ -49,7 +63,9 @@ export async function POST(req: NextRequest) {
     const denied = await requireAccess(req);
     if (denied) return denied;
 
-    const { spec, assets } = await req.json() as { spec: Spec; assets?: AssetManifest };
+    const { spec, assets, compact } = await req.json() as { spec: Spec; assets?: AssetManifest; compact?: boolean };
+    const started = Date.now();
+    const outOfTime = () => Date.now() - started > TIME_BUDGET_MS;
     if (!spec?.slug) {
       return NextResponse.json({ error: 'No spec was provided.' }, { status: 400 });
     }
@@ -63,7 +79,8 @@ export async function POST(req: NextRequest) {
     const system = definitionSystem(skill, schema);
     const usages: Usage[] = [];
 
-    let prompt = specToPrompt(spec, assets);
+    const base = () => specToPrompt(spec, assets) + (compact ? COMPACT : '');
+    let prompt = base();
     let definition: ExperimentDefinition | null = null;
     let issues: ReturnType<typeof validate> = [];
 
@@ -77,13 +94,17 @@ export async function POST(req: NextRequest) {
       });
       usages.push(usage);
 
-      // A definition cut off at the output ceiling is unparseable, and retrying it produces
-      // the same length again — so say what happened rather than spending a second call to
-      // arrive at the same place. Checked here as the other stages already do.
+      // A definition cut off at the output ceiling is unparseable.
+      // Retried once, compactly, while there is time — a cut-off answer is a length problem
+      // the model fixes when told, not a reason to stop.
       if (stopReason === 'max_tokens') {
+        if (attempt < MAX_REPAIRS && !outOfTime()) {
+          prompt = specToPrompt(spec, assets) + COMPACT;
+          continue;
+        }
+        if (definition) break;
         throw new ClaudeError(
-          'The experiment ran out of output room before it was finished. This usually means ' +
-          'the design has a very large stimulus pool or many conditions — try fewer of either.',
+          'The experiment came out too long to finish in one go. Press "Try again" — the next attempt is asked to be compact.',
         );
       }
 
@@ -94,8 +115,11 @@ export async function POST(req: NextRequest) {
       try {
         definition = parseJson<ExperimentDefinition>(text);
       } catch (err) {
-        if (attempt === MAX_REPAIRS) throw err;
-        prompt = `${specToPrompt(spec, assets)}
+        if (attempt === MAX_REPAIRS || outOfTime()) {
+          if (definition) break;
+          throw err;
+        }
+        prompt = `${base()}
 
 Your previous reply could not be parsed as JSON:
 
@@ -128,7 +152,11 @@ Return the complete definition again as valid JSON. No comments, no trailing com
         });
       }
 
-      prompt = `${specToPrompt(spec, assets)}
+      // No new call once the clock is nearly spent: the browser continues the repair in a
+      // fresh request rather than this one being killed with everything lost.
+      if (outOfTime()) break;
+
+      prompt = `${base()}
 
 Your previous definition failed validation. Fix exactly these problems and return the corrected definition in full:
 

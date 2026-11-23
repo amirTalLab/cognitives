@@ -66,6 +66,7 @@ export async function POST(req: NextRequest) {
 
     const system = definitionSystem(skill, schema);
     const usages: Usage[] = [];
+    const started = Date.now();
     const errorsOf = (d: ExperimentDefinition) => validate(d).filter(i => i.severity === 'error').map(i => i.message);
 
     // The edit, then ONE automatic repair if it does not validate. Mechanical slips are fixed
@@ -109,6 +110,9 @@ export async function POST(req: NextRequest) {
       if (remaining.length === 0) {
         return NextResponse.json({ definition: candidate, issues: validate(candidate), reply, usage: sumUsage(usages) });
       }
+      // No repair call once the clock is nearly spent: the platform would kill this request
+      // and the edit would be lost. The browser's own check sends what is left back again.
+      if (Date.now() - started > 150_000) break;
       // Repair the edited version, not the original: the change itself was wanted.
       base = candidate;
       conversation = [...messages, { role: 'assistant', content: reply }, { role: 'user', content:
