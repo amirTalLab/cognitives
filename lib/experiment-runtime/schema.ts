@@ -104,6 +104,64 @@ export interface Factor {
    * but it doubles the trial count if crossed naïvely.
    */
   counterbalance?: boolean;
+
+  // ── Factors set by the SEQUENCE rather than crossed ────────────────────────────
+  //
+  // Each of these is filled in once the trial order is known, and none multiplies the trial
+  // count. Give a factor exactly one of them (with `levels` where it says so).
+
+  /**
+   * With `levels`: drawn afresh on EVERY trial with these odds, instead of being crossed.
+   *
+   * Probabilistic feedback is the case — a reward that comes 80% of the time on the good
+   * option: `{ "name": "lucky", "levels": [true, false], "weights": [80, 20] }`. Crossing
+   * it would fix the proportion exactly and make it predictable; drawing it is what the
+   * paradigm means by "probabilistic". Weights are relative (80/20 = 0.8/0.2).
+   */
+  weights?: number[];
+  /**
+   * Set by the trial's POSITION in the block: the first `count` trials get the first value,
+   * the next `count` the second, and the last entry (no `count`) covers the rest.
+   *
+   * Reversal learning is the case: the rewarded option is "A" for 40 trials and then
+   * silently becomes "B" — `[{ "count": 40, "value": "A" }, { "value": "B" }]`. Score with
+   * `matchesFactor` on it.
+   */
+  schedule?: { count?: number; value: string | number | boolean }[];
+  /**
+   * Compares another factor with the PREVIOUS trial: `same` when it repeats, `different`
+   * when it changes, `first` (default "first") on the opening trial.
+   *
+   * Task switching is the case — `{ "name": "transition", "previous": { "factor": "task",
+   * "same": "repeat", "different": "switch" } }` — and so is any sequential effect (the
+   * Gratton effect: congruency after congruent vs incongruent). Store it and chart RT by it.
+   */
+  previous?: { factor: string; same: string | number | boolean; different: string | number | boolean; first?: string | number | boolean };
+  /**
+   * The n-back stimulus. On trials where the factor `target` equals `when`, this repeats
+   * the value from `n` trials back; on the others it is any of `levels` EXCEPT that one.
+   *
+   * `{ "name": "letter", "nBack": { "n": 2, "target": "isTarget", "when": "yes",
+   * "levels": ["B","C","D","F","G","H","K","L"] } }` beside a crossed
+   * `{ "name": "isTarget", "levels": ["yes","no","no"] }` (one target in three). The first
+   * `n` trials cannot repeat anything, so a target drawn there is recorded as non-target.
+   * Score with `matchesFactor` on the target factor, or a `mapping` from it to the buttons.
+   */
+  nBack?: { n: number; target: string; when: string | number | boolean; levels: (string | number)[] };
+  /**
+   * An ADAPTIVE staircase: the value moves with the participant's answers, so the task
+   * homes in on their threshold. Starts at `start`; after `down` correct answers in a row
+   * (default 2) it moves one `step` HARDER, after `up` wrong answers (default 1) one step
+   * easier — the 2-down-1-up rule, which converges on about 71% correct. `harder` says
+   * which way is harder: "lower" (default — lower coherence, shorter SOA, less contrast)
+   * or "higher". Clamped to `min`/`max`.
+   *
+   * Use it for thresholds (motion coherence, contrast, JND), the stop-signal delay, and
+   * span tasks. Bind displays and durations to it like any factor — `"coherence":
+   * "{coherence}"`, `"durationMs": "{ssd}"` — and store it: the stored level on the last
+   * trials IS the threshold. Practice and each block start again from `start`.
+   */
+  staircase?: { start: number; step: number; min?: number; max?: number; down?: number; up?: number; harder?: 'lower' | 'higher' };
 }
 
 // ─── Displays ─────────────────────────────────────────────────────────────────
@@ -372,7 +430,62 @@ export type Display =
    * stream over a field of moving dots (task-irrelevant motion), a fixation cross over dots,
    * a target inside a ring.
    */
-  | { kind: 'overlay'; items: Display[] };
+  | { kind: 'overlay'; items: Display[] }
+  // ── Sound and perception ─────────────────────────────────────────────────────
+  /**
+   * A pure tone, played when the phase starts.
+   *
+   * Auditory discrimination and detection, the oddball paradigm, pitch judgements, an
+   * auditory cue, dichotic listening (`ear: "left"` / `"right"` — headphones needed, and the
+   * instructions should say so). `frequency` in Hz (440 is concert A), `durationMs` how long
+   * it sounds (default 300), `volume` 0–1 (default 0.3 — loud tones on headphones hurt),
+   * `wave` "sine" (default), "square", "triangle" or "sawtooth". Sound needs the participant
+   * to have tapped the page once, which pressing Begin always does.
+   *
+   * Something is always shown while it plays — `visual`, or a ♪ — because the screen must
+   * never look broken. Bind anything to a factor: `"frequency": "{pitch}"`.
+   */
+  | {
+      kind: 'tone';
+      frequency: Bound<number>;
+      durationMs?: Bound<number>;
+      volume?: Bound<number>;
+      ear?: Bound<'both' | 'left' | 'right'>;
+      wave?: Bound<'sine' | 'square' | 'triangle' | 'sawtooth'>;
+      visual?: Display;
+    }
+  /**
+   * A sound file from the uploaded assets (or a site URL), played when the phase starts:
+   * spoken words, environmental sounds, music. `ear` and `volume` as for `tone`.
+   */
+  | { kind: 'sound'; src: Bound<string>; volume?: Bound<number>; ear?: Bound<'both' | 'left' | 'right'>; visual?: Display }
+  /**
+   * A Gabor patch: a striped grating fading out at the edges, on mid-grey — THE stimulus
+   * of low-level vision. Orientation discrimination, contrast detection (with a staircase
+   * on `contrast`), perceptual learning, visual crowding.
+   *
+   * `orientation` in degrees: 0 = vertical stripes, 90 = horizontal, positive tilts
+   * clockwise. `contrast` is a PERCENT (100 = full black-to-white, 2 = barely visible).
+   * `cycles` is how many stripes span the patch (default 5), `size` its width in pixels
+   * (default 200, smaller on a phone), `phase` shifts the stripes (degrees, default 0).
+   */
+  /**
+   * A dot at an exact place inside a square: `x` and `y` from 0 to 1, top-left at 0,0.
+   *
+   * The stimulus half of a `location` answer — spatial memory, localisation, a target at
+   * an arbitrary place rather than one of the nine `positioned` spots. The square is sized
+   * exactly as the `location` answer square of the same `size` (default 320), so where the
+   * dot was seen and where it is tapped are measured on one and the same square.
+   */
+  | { kind: 'spot'; x: Bound<number>; y: Bound<number>; size?: number; dotSize?: Bound<number>; color?: Bound<string> }
+  | {
+      kind: 'gabor';
+      orientation: Bound<number>;
+      contrast?: Bound<number>;
+      cycles?: Bound<number>;
+      size?: Bound<number>;
+      phase?: Bound<number>;
+    };
 
 // ─── Phases ───────────────────────────────────────────────────────────────────
 
@@ -461,10 +574,16 @@ export interface Phase {
  * Never use a script for text, a shape, an image, an array, dots or a stream the display
  * kinds already handle.
  *
- * Use it for what no kind covers: multiple object tracking and other motion with
- * interaction, sound (tones via the Web Audio API), interaction the response kinds do not
- * offer (dragging, clicking a location, a puzzle), and trial-to-trial dependence
- * (staircases, n-back, task switching) through `exp.memory` / `exp.keep()`.
+ * Most of what once needed a script no longer does: tones and sound files are `tone` and
+ * `sound`; Gabor patches are `gabor`; a dot at an exact place is `spot`; tapping a place is
+ * a `location` answer and tapping in order an `ordered` one; task switching, n-back,
+ * reversal learning and probabilistic rewards are factors (`previous`, `nBack`, `schedule`,
+ * `weights`); thresholds are a `staircase` factor; a running score is `trial.tally`.
+ *
+ * Use a script only for what none of those covers: multiple object tracking and other
+ * motion the participant interacts with, dragging, a puzzle with its own state (Tower of
+ * Hanoi), continuous mouse tracking, and trial-to-trial dependence no factor describes,
+ * through `exp.memory` / `exp.keep()`.
  *
  * The script is the BODY of a function, run in strict mode inside a sandboxed frame. It
  * cannot reach the site, the network or other data — only its own frame. It receives one
@@ -642,6 +761,29 @@ export type ResponseSpec =
    * whole prompt in a circles task — an empty square would be a different test.
    */
   | { kind: 'drawing'; width?: number; height?: number; guide?: 'circle' | 'none' }
+  /**
+   * Tap WHERE: a square area, and the answer is the point tapped, as "x,y" from 0 to 1
+   * (0,0 top-left). Spatial memory ("where was the dot?"), localisation, change
+   * localisation, line bisection, a click on a picture. `display` is drawn inside the area
+   * under the marker — the empty box, the scene with the change. Score it with `near`.
+   */
+  | { kind: 'location'; display?: Display; size?: number }
+  /**
+   * Tap several buttons IN ORDER; the answer is their values joined by commas, "3,1,4".
+   *
+   * Corsi block tapping (positioned buttons, the sequence shown first with a `sequence`
+   * display), digit span by touch, serial recall of pictures. It submits itself after
+   * `length` taps (bound, so a span can grow: `"length": "{span}"`); a Clear button lets the
+   * participant start again. Score with `matchesFactor` against a factor holding the right
+   * order — a list in a pool item works directly, ["tl","c","br"] reads as "tl,c,br".
+   * `layout` as for a choice: "row" (default) or "positioned" (each option's `at`).
+   */
+  | {
+      kind: 'ordered';
+      options: { value: string; label: string; labelHe?: string; display?: Display; at?: 'left' | 'right' | 'top' | 'bottom' | 'center' | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right' }[];
+      length: Bound<number>;
+      layout?: 'row' | 'positioned';
+    }
   /**
    * Nothing is asked: the trial presents its phases and ends by itself.
    *
@@ -905,6 +1047,12 @@ export type CorrectRule =
    * script reported nothing is scored as not correct.
    */
   | { kind: 'reported' }
+  /**
+   * For a `location` answer: correct when the tapped point is within `within` of the
+   * target, both on the 0–1 scale of the area (0.1 = a tenth of its width). `factor` names
+   * where the target is — a pool field holding { "x": 0.3, "y": 0.7 }, or "0.3,0.7".
+   */
+  | { kind: 'near'; factor: string; within: Bound<number> }
   /** Preference tasks with no correct answer — ratings, free choice. */
   | { kind: 'none' };
 
@@ -1397,6 +1545,17 @@ export interface ExperimentDefinition {
       by: string;
       cases: Record<string, Bound<string | number | boolean>>;
     }[];
+    /**
+     * A running total carried from trial to trial — points won, money left, a score.
+     *
+     * The Iowa gambling task is the case: each deck pays and costs, and the participant sees
+     * their total rise and fall. `add` is what this trial contributes, usually an outcome
+     * (`"add": "{payoff}"`); `start` is the opening total (default 0). The total is in scope
+     * under `name` — `"Total: {points}"` — and already includes this trial's amount once
+     * the answer that decides it has been given, so a feedback phase after the choice shows
+     * the new total. Store it to chart how it develops. Each block starts again from `start`.
+     */
+    tally?: { name: string; add: Bound<number>; start?: number };
     /**
      * Brief messages per outcome, shown for `durationMs` and then moving on by themselves.
      *

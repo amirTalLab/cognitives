@@ -1,0 +1,354 @@
+// Worked examples of the paradigms the sequence factors, sound, Gabor patches and the new
+// answer kinds opened up — each a complete definition that validates, dry-runs and runs.
+//
+// They are references, not experiments on the homepage: the test suite builds every one,
+// the browser suite takes several through the automatic run-through, and anyone writing a
+// definition for one of these paradigms can start from the matching example. Not registered
+// as built-ins, so nothing here appears to students.
+
+import type { ExperimentDefinition } from './schema';
+
+const LR = [
+  { value: 'left', label: 'Left', labelHe: 'שמאל', key: 'arrowleft' },
+  { value: 'right', label: 'Right', labelHe: 'ימין', key: 'arrowright' },
+];
+
+/** Task switching (Rogers & Monsell): the cue says which judgement; switches are slower. */
+export const TASK_SWITCHING: ExperimentDefinition = {
+  version: 1,
+  slug: 'exampleTaskSwitching',
+  title: 'Task Switching',
+  titleHe: 'החלפת משימות',
+  category: 'EXECUTIVE CONTROL',
+  instructions: {
+    en: 'A word tells you the task. ODD/EVEN: left for odd, right for even. SMALL/BIG: left for under 5, right for over 5.',
+    he: 'מילה תגיד לכם מה המשימה. זוגי/אי-זוגי: שמאל לאי-זוגי, ימין לזוגי. קטן/גדול: שמאל לפחות מ-5, ימין ליותר מ-5.',
+  },
+  factors: [
+    { name: 'task', levels: ['parity', 'magnitude'] },
+    { name: 'digit', levels: [1, 2, 3, 4, 6, 7, 8, 9] },
+    { name: 'transition', previous: { factor: 'task', same: 'repeat', different: 'switch' } },
+    { name: 'cue', derivedFrom: ['task'], mapping: { parity: 'ODD / EVEN', magnitude: 'SMALL / BIG' } },
+    {
+      name: 'answer', derivedFrom: ['task', 'digit'],
+      mapping: {
+        'parity|1': 'left', 'parity|2': 'right', 'parity|3': 'left', 'parity|4': 'right',
+        'parity|6': 'right', 'parity|7': 'left', 'parity|8': 'right', 'parity|9': 'left',
+        'magnitude|1': 'left', 'magnitude|2': 'left', 'magnitude|3': 'left', 'magnitude|4': 'left',
+        'magnitude|6': 'right', 'magnitude|7': 'right', 'magnitude|8': 'right', 'magnitude|9': 'right',
+      },
+    },
+  ],
+  repetitions: 3,
+  practice: { count: 6, feedback: true, record: false },
+  trial: {
+    phases: [
+      { name: 'cue', display: { kind: 'text', text: '{cue}', size: 28, color: '#a78bfa' }, durationMs: 400 },
+      {
+        name: 'target', awaitsResponse: true, startsClock: true,
+        display: { kind: 'stack', items: [{ kind: 'text', text: '{cue}', size: 20, color: '#a78bfa' }, { kind: 'text', text: '{digit}', size: 64 }] },
+      },
+    ],
+    response: { kind: 'choice', options: LR },
+    correct: { kind: 'matchesFactor', factor: 'answer' },
+    itiMs: 400,
+  },
+  store: ['task', 'digit', 'transition'],
+  dashboard: {
+    charts: [
+      { kind: 'bar', title: 'Reaction time: switch vs repeat', groupBy: 'transition', measure: 'meanRt' },
+      { kind: 'bar', title: 'Accuracy: switch vs repeat', groupBy: 'transition', measure: 'accuracy' },
+    ],
+  },
+};
+
+/** 2-back: is this letter the same as the one two before? About a third are targets. */
+export const N_BACK: ExperimentDefinition = {
+  version: 1,
+  slug: 'exampleNBack',
+  title: '2-Back Working Memory',
+  titleHe: 'זיכרון עבודה 2-אחורה',
+  category: 'MEMORY',
+  instructions: {
+    en: 'Letters appear one at a time. Press MATCH when the letter is the same as the one TWO letters before; otherwise press NO.',
+    he: 'אותיות יופיעו אחת אחרי השנייה. הקישו "זהה" כשהאות זהה לאות שהופיעה שתיים לפניה; אחרת הקישו "לא".',
+  },
+  factors: [
+    { name: 'isTarget', levels: ['yes', 'no'], weights: [1, 2] },
+    { name: 'letter', nBack: { n: 2, target: 'isTarget', when: 'yes', levels: ['B', 'C', 'D', 'F', 'G', 'H', 'K', 'L'] } },
+  ],
+  repetitions: 36,
+  practice: { count: 8, feedback: true, record: false },
+  trial: {
+    phases: [
+      { name: 'letter', display: { kind: 'text', text: '{letter}', size: 72 }, awaitsResponse: true, startsClock: true },
+    ],
+    response: {
+      kind: 'choice',
+      options: [
+        { value: 'yes', label: 'Match', labelHe: 'זהה', key: 'j' },
+        { value: 'no', label: 'No', labelHe: 'לא', key: 'f' },
+      ],
+    },
+    correct: { kind: 'matchesFactor', factor: 'isTarget' },
+    itiMs: 500,
+  },
+  store: ['isTarget', 'letter'],
+  dashboard: { charts: [{ kind: 'bar', title: 'Accuracy on targets and non-targets', groupBy: 'isTarget', measure: 'accuracy' }] },
+};
+
+/** Probabilistic reversal learning: A pays 80% of the time, then — unannounced — B does. */
+export const REVERSAL_LEARNING: ExperimentDefinition = {
+  version: 1,
+  slug: 'exampleReversal',
+  title: 'Probabilistic Reversal Learning',
+  titleHe: 'למידת היפוך הסתברותית',
+  category: 'LEARNING',
+  instructions: {
+    en: 'Choose a card. One of them wins more often — find it. Things may change.',
+    he: 'בחרו קלף. אחד מהם מנצח לעתים קרובות יותר — מצאו אותו. הדברים עשויים להשתנות.',
+  },
+  factors: [
+    { name: 'rewarded', schedule: [{ count: 30, value: 'A' }, { value: 'B' }] },
+    { name: 'lucky', levels: [true, false], weights: [80, 20] },
+    { name: 'winA', derivedFrom: ['rewarded', 'lucky'], mapping: { 'A|true': 'WIN', 'A|false': 'LOSE', 'B|true': 'LOSE', 'B|false': 'WIN' } },
+    { name: 'winB', derivedFrom: ['rewarded', 'lucky'], mapping: { 'A|true': 'LOSE', 'A|false': 'WIN', 'B|true': 'WIN', 'B|false': 'LOSE' } },
+  ],
+  repetitions: 60,
+  trial: {
+    phases: [
+      { name: 'choose', display: { kind: 'text', text: 'A or B?', textHe: 'A או B?', size: 28 }, awaitsResponse: true, startsClock: true },
+      { name: 'result', display: { kind: 'text', text: '{result}', size: 40 }, durationMs: 700 },
+    ],
+    response: { kind: 'choice', options: [{ value: 'A', label: 'A' }, { value: 'B', label: 'B' }] },
+    correct: { kind: 'matchesFactor', factor: 'rewarded' },
+    outcomes: [{ name: 'result', by: 'answer.choose', cases: { A: '{winA}', B: '{winB}' } }],
+    itiMs: 300,
+  },
+  store: ['rewarded', 'lucky', 'result'],
+  dashboard: { charts: [{ kind: 'bar', title: 'Choosing the better card, before and after the reversal', groupBy: 'rewarded', measure: 'accuracy' }] },
+};
+
+/** The Iowa gambling task: two decks pay big and lose bigger; two pay little and win overall. */
+export const IOWA_GAMBLING: ExperimentDefinition = {
+  version: 1,
+  slug: 'exampleIowa',
+  title: 'Iowa Gambling Task',
+  titleHe: 'משימת ההימורים של איווה',
+  category: 'DECISION MAKING',
+  instructions: {
+    en: 'You start with 2000 points. Pick a card from any deck; each pays points and sometimes takes some away. Win as many as you can.',
+    he: 'אתם מתחילים עם 2000 נקודות. בחרו קלף מאיזו חפיסה שתרצו; כל קלף נותן נקודות ולפעמים לוקח. נסו לצבור כמה שיותר.',
+  },
+  factors: [
+    { name: 'lossA', levels: [0, -250], weights: [50, 50] },
+    { name: 'lossB', levels: [0, -1250], weights: [90, 10] },
+    { name: 'lossC', levels: [0, -50], weights: [50, 50] },
+    { name: 'lossD', levels: [0, -250], weights: [90, 10] },
+    { name: 'netA', derivedFrom: ['lossA'], mapping: { '0': 100, '-250': -150 } },
+    { name: 'netB', derivedFrom: ['lossB'], mapping: { '0': 100, '-1250': -1150 } },
+    { name: 'netC', derivedFrom: ['lossC'], mapping: { '0': 50, '-50': 0 } },
+    { name: 'netD', derivedFrom: ['lossD'], mapping: { '0': 50, '-250': -200 } },
+  ],
+  repetitions: 60,
+  trial: {
+    phases: [
+      { name: 'pick', display: { kind: 'text', text: 'Points: {points}', textHe: 'נקודות: {points}', size: 26 }, awaitsResponse: true, startsClock: true },
+      { name: 'paid', display: { kind: 'text', text: '{payoff}  →  {points}', size: 30 }, durationMs: 900 },
+    ],
+    response: { kind: 'choice', options: ['A', 'B', 'C', 'D'].map(d => ({ value: d, label: d })) },
+    correct: { kind: 'none' },
+    outcomes: [{ name: 'payoff', by: 'answer.pick', cases: { A: '{netA}', B: '{netB}', C: '{netC}', D: '{netD}' } }],
+    tally: { name: 'points', add: '{payoff}', start: 2000 },
+    itiMs: 300,
+  },
+  store: ['payoff', 'points'],
+  dashboard: { charts: [{ title: 'Deck choices', groupBy: 'response', measure: 'count', kind: 'pie' }] },
+};
+
+/** Motion-coherence threshold by a 2-down-1-up staircase on the built-in dot field. */
+export const MOTION_THRESHOLD: ExperimentDefinition = {
+  version: 1,
+  slug: 'exampleMotionThreshold',
+  title: 'Motion Coherence Threshold',
+  titleHe: 'סף קוהרנטיות תנועה',
+  category: 'PERCEPTION',
+  instructions: {
+    en: 'Dots move; some drift left or right together. Say which way. It gets harder as you get it right.',
+    he: 'נקודות נעות; חלקן נעות יחד שמאלה או ימינה. אמרו לאן. זה נעשה קשה יותר ככל שתצליחו.',
+  },
+  factors: [
+    { name: 'direction', levels: [0, 180] },
+    { name: 'coherence', staircase: { start: 60, step: 6, min: 0, max: 100 } },
+    { name: 'answer', derivedFrom: ['direction'], mapping: { '0': 'right', '180': 'left' } },
+  ],
+  repetitions: 20,
+  practice: { count: 4, feedback: true, record: false },
+  trial: {
+    phases: [
+      { name: 'fix', display: { kind: 'fixation' }, durationMs: 400 },
+      { name: 'dots', display: { kind: 'dots', coherence: '{coherence}', direction: '{direction}', count: 150 }, durationMs: 800 },
+      { name: 'answer', display: { kind: 'text', text: 'Which way?', textHe: 'לאן?', size: 22 }, awaitsResponse: true, startsClock: true },
+    ],
+    response: { kind: 'choice', options: LR },
+    correct: { kind: 'matchesFactor', factor: 'answer' },
+    itiMs: 400,
+  },
+  store: ['direction', 'coherence'],
+  dashboard: { charts: [{ kind: 'bar', title: 'Accuracy at each coherence visited', groupBy: 'coherence', measure: 'accuracy' }] },
+};
+
+/** Corsi block tapping on a 3×3 board: watch the blocks light up, then tap them in order. */
+export const CORSI: ExperimentDefinition = {
+  version: 1,
+  slug: 'exampleCorsi',
+  title: 'Corsi Block Tapping',
+  titleHe: 'משימת קורסי',
+  category: 'MEMORY',
+  instructions: {
+    en: 'Squares light up one after another. Then tap them in the same order.',
+    he: 'ריבועים יידלקו אחד אחרי השני. אחר כך הקישו עליהם באותו סדר.',
+  },
+  pools: {
+    sequences: [
+      { len: 3, ms: 3000, answer: 'top-left,center,bottom-right', steps: [{ at: 'top-left' }, { at: 'center' }, { at: 'bottom-right' }] },
+      { len: 3, ms: 3000, answer: 'right,top,bottom-left', steps: [{ at: 'right' }, { at: 'top' }, { at: 'bottom-left' }] },
+      { len: 4, ms: 4000, answer: 'left,top-right,bottom,center', steps: [{ at: 'left' }, { at: 'top-right' }, { at: 'bottom' }, { at: 'center' }] },
+      { len: 4, ms: 4000, answer: 'bottom-right,top-left,right,top', steps: [{ at: 'bottom-right' }, { at: 'top-left' }, { at: 'right' }, { at: 'top' }] },
+      { len: 5, ms: 5000, answer: 'center,bottom-left,top,right,left', steps: [{ at: 'center' }, { at: 'bottom-left' }, { at: 'top' }, { at: 'right' }, { at: 'left' }] },
+      { len: 5, ms: 5000, answer: 'top-right,bottom,left,center,top-left', steps: [{ at: 'top-right' }, { at: 'bottom' }, { at: 'left' }, { at: 'center' }, { at: 'top-left' }] },
+    ],
+  },
+  factors: [{ name: 'seq', from: 'sequences' }],
+  repetitions: 2,
+  order: 'fixed',
+  trial: {
+    phases: [
+      { name: 'ready', display: { kind: 'fixation' }, durationMs: 600 },
+      {
+        name: 'show', durationMs: '{seq.ms}',
+        display: {
+          kind: 'sequence', from: '{seq.steps}', as: 'step', itemMs: 700, gapMs: 300,
+          item: { kind: 'positioned', at: '{step.at}', content: { kind: 'shape', shape: 'square', size: 70, color: '#a78bfa' } },
+        },
+      },
+      { name: 'recall', display: { kind: 'blank' }, awaitsResponse: true, startsClock: true },
+    ],
+    response: {
+      kind: 'ordered', length: '{seq.len}', layout: 'positioned',
+      options: ['top-left', 'top', 'top-right', 'left', 'center', 'right', 'bottom-left', 'bottom', 'bottom-right']
+        .map(at => ({ value: at, label: ' ', at: at as 'center' })),
+    },
+    correct: { kind: 'matchesFactor', factor: 'seq.answer' },
+    itiMs: 600,
+  },
+  store: ['seq.len'],
+  dashboard: { charts: [{ kind: 'bar', title: 'Accuracy by sequence length', groupBy: 'seq.len', measure: 'accuracy' }] },
+};
+
+/** Pitch discrimination with rare high tones to one ear or the other (an auditory oddball). */
+export const AUDITORY_ODDBALL: ExperimentDefinition = {
+  version: 1,
+  slug: 'exampleOddball',
+  title: 'Auditory Oddball',
+  titleHe: 'צליל חריג',
+  category: 'ATTENTION',
+  instructions: {
+    en: 'Use headphones. You will hear tones. Press HIGH for the high tone and LOW for the usual one.',
+    he: 'השתמשו באוזניות. תשמעו צלילים. הקישו "גבוה" לצליל הגבוה ו"נמוך" לצליל הרגיל.',
+  },
+  factors: [
+    { name: 'pitch', levels: [1000, 1500], weights: [80, 20] },
+    { name: 'ear', levels: ['left', 'right'] },
+    { name: 'answer', derivedFrom: ['pitch'], mapping: { '1000': 'low', '1500': 'high' } },
+  ],
+  repetitions: 20,
+  trial: {
+    phases: [
+      { name: 'fix', display: { kind: 'fixation' }, durationMs: 500 },
+      { name: 'tone', display: { kind: 'tone', frequency: '{pitch}', durationMs: 200, ear: '{ear}' }, awaitsResponse: true, startsClock: true },
+    ],
+    response: {
+      kind: 'choice',
+      options: [{ value: 'low', label: 'Low', labelHe: 'נמוך', key: 'f' }, { value: 'high', label: 'High', labelHe: 'גבוה', key: 'j' }],
+    },
+    correct: { kind: 'matchesFactor', factor: 'answer' },
+    itiMs: 500,
+  },
+  store: ['pitch', 'ear'],
+  dashboard: { charts: [{ kind: 'bar', title: 'Reaction time: usual vs rare tone', groupBy: 'pitch', measure: 'meanRt' }] },
+};
+
+/** Orientation discrimination with Gabor patches: tilted left or right of vertical? */
+export const GABOR_ORIENTATION: ExperimentDefinition = {
+  version: 1,
+  slug: 'exampleGabor',
+  title: 'Orientation Discrimination',
+  titleHe: 'הבחנת כיוון',
+  category: 'PERCEPTION',
+  instructions: {
+    en: 'A striped patch flashes. Are the stripes tilted to the left or to the right?',
+    he: 'כתם מפוספס יהבהב. האם הפסים נוטים שמאלה או ימינה?',
+  },
+  factors: [
+    { name: 'tilt', levels: [-8, -4, -2, 2, 4, 8] },
+    { name: 'answer', derivedFrom: ['tilt'], mapping: { '-8': 'left', '-4': 'left', '-2': 'left', '2': 'right', '4': 'right', '8': 'right' } },
+  ],
+  repetitions: 6,
+  practice: { count: 4, feedback: true, record: false },
+  trial: {
+    phases: [
+      { name: 'fix', display: { kind: 'fixation' }, durationMs: 400 },
+      { name: 'patch', display: { kind: 'gabor', orientation: '{tilt}', contrast: 40, cycles: 6 }, durationMs: 200 },
+      { name: 'answer', display: { kind: 'text', text: 'Left or right?', textHe: 'שמאלה או ימינה?', size: 22 }, awaitsResponse: true, startsClock: true },
+    ],
+    response: { kind: 'choice', options: LR },
+    correct: { kind: 'matchesFactor', factor: 'answer' },
+    itiMs: 400,
+  },
+  store: ['tilt'],
+  dashboard: { charts: [{ kind: 'bar', title: 'Accuracy by tilt', groupBy: 'tilt', measure: 'accuracy' }] },
+};
+
+/** Where was it? A dot in one of nine places, a pause, then tap where it was. */
+export const SPATIAL_MEMORY: ExperimentDefinition = {
+  version: 1,
+  slug: 'exampleSpatialMemory',
+  title: 'Spatial Memory',
+  titleHe: 'זיכרון מרחבי',
+  category: 'MEMORY',
+  instructions: {
+    en: 'A dot appears in the square, then disappears. Tap where it was.',
+    he: 'נקודה תופיע בריבוע ותיעלם. הקישו היכן הייתה.',
+  },
+  pools: {
+    spots: [
+      { x: 0.2, y: 0.2 }, { x: 0.5, y: 0.2 }, { x: 0.8, y: 0.2 },
+      { x: 0.2, y: 0.5 }, { x: 0.5, y: 0.5 }, { x: 0.8, y: 0.5 },
+      { x: 0.2, y: 0.8 }, { x: 0.5, y: 0.8 }, { x: 0.8, y: 0.8 },
+    ],
+  },
+  factors: [{ name: 'spot', from: 'spots' }],
+  repetitions: 2,
+  trial: {
+    phases: [
+      { name: 'fix', display: { kind: 'fixation' }, durationMs: 400 },
+      // Shown in a square the same size as the answer square, so the place seen and the
+      // place tapped are measured on one and the same square.
+      { name: 'show', display: { kind: 'spot', x: '{spot.x}', y: '{spot.y}' }, durationMs: 800 },
+      { name: 'hold', display: { kind: 'blank' }, durationMs: 1000 },
+      { name: 'where', display: { kind: 'text', text: 'Where was it?', textHe: 'היכן הייתה?', size: 20 }, awaitsResponse: true, startsClock: true },
+    ],
+    response: { kind: 'location', size: 320 },
+    correct: { kind: 'near', factor: 'spot', within: 0.15 },
+    itiMs: 400,
+  },
+  store: ['spot.x', 'spot.y'],
+  dashboard: { charts: [{ kind: 'bar', title: 'Accuracy by row', groupBy: 'spot.y', measure: 'accuracy' }] },
+};
+
+/** Every example, for the tests. */
+export const PARADIGM_EXAMPLES: ExperimentDefinition[] = [
+  TASK_SWITCHING, N_BACK, REVERSAL_LEARNING, IOWA_GAMBLING, MOTION_THRESHOLD,
+  CORSI, AUDITORY_ODDBALL, GABOR_ORIENTATION, SPATIAL_MEMORY,
+];

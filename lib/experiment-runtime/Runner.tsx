@@ -18,7 +18,7 @@ import {
   buildTrials, EARLY_RESPONSE, expandRecall, feedbackMessage, isCorrect, NO_RESPONSE, payloadOf,
   lookup, phaseDuration, REPORTED_CORRECT_KEY, resolve, SHOWN, Trial,
 } from './trials';
-import { DisplayView, SEED_KEY, ASSET_BASE_KEY, LANGUAGE_KEY, positionedPlace } from './DisplayView';
+import { DisplayView, SEED_KEY, ASSET_BASE_KEY, LANGUAGE_KEY, positionedPlace, squareSide } from './DisplayView';
 import { PHASE_COMPONENT_MAP } from './components';
 import { CustomFrame } from './CustomFrame';
 import { SANDBOX_REPORT, phaseBlankAfter, type SandboxMessage } from './sandbox';
@@ -142,6 +142,14 @@ export function Runner({
   const [iti, setIti] = useState(false);
 
   const rows = useRef<TrialRow[]>([]);
+  // Adaptive staircases: each one's current level and how many right or wrong answers in a
+  // row have been given since it last moved. Per block, so practice and every block start
+  // again from `start`.
+  const stairs = useRef<Record<string, { level: number; right: number; wrong: number }>>(
+    Object.fromEntries(design.factors
+      .filter(fac => fac.staircase && typeof fac.staircase.start === 'number')
+      .map(fac => [fac.name, { level: fac.staircase!.start, right: 0, wrong: 0 }])),
+  );
   const clock = useRef(0);
   const answers = useRef<Record<string, string>>({});
   // Extra columns a component phase observed — the triples a participant tested, whether the
@@ -160,6 +168,8 @@ export function Runner({
   // row is written from a callback: reading the state there captures the value from the
   // render the callback was created in, which is the empty one it started as.
   const [outcomes, setOutcomes] = useState<Record<string, unknown>>({});
+  // The running total, when the trial keeps one: what earlier trials of this block added.
+  const tallied = useRef<number>(Number(design.trial.tally?.start ?? 0) || 0);
   const outcomeValues = useRef<Record<string, unknown>>({});
   // Set when the first response phase ran out, so the row records no reaction time.
   const timedOut = useRef(false);
@@ -202,6 +212,8 @@ export function Runner({
         // are cleared with the trial so nothing leaks into the next one.
         answer: { ...answers.current },
         ...outcomes,
+        // The total so far, plus this trial's amount once the answer deciding it is in.
+        ...(design.trial.tally ? { [design.trial.tally.name]: tallyNow(trial.values, outcomes) } : {}),
         [SEED_KEY]: trial.seed,
         [ASSET_BASE_KEY]: definition.assets?.base ?? '',
         [LANGUAGE_KEY]: language,
@@ -245,6 +257,13 @@ export function Runner({
       reportedCorrect.current = null;
       outcomeValues.current = {};
       setOutcomes({});
+      // The next trial runs at wherever each staircase has got to. Written into the trial
+      // itself, so its display, its scoring and its stored row all see the same level.
+      const upcoming = trials[trialIdx + 1];
+      if (upcoming && Object.keys(stairs.current).length) {
+        const levels = Object.fromEntries(Object.entries(stairs.current).map(([name, st]) => [name, st.level]));
+        trials[trialIdx + 1] = { ...upcoming, values: { ...upcoming.values, ...levels } };
+      }
       setTrialIdx(i => i + 1);
       setPhaseIdx(0);
       setIti(false);
@@ -252,6 +271,14 @@ export function Runner({
       advancing.current = false;
     }, autopilot ? Math.min(design.trial.itiMs ?? 300, 200) : design.trial.itiMs ?? 300);
   }, [trialIdx, trials.length, onComplete, design.trial.itiMs, autopilot]);
+
+  /** The running total including this trial's amount, where that is already known. */
+  function tallyNow(trialValues: Record<string, unknown>, known: Record<string, unknown>): number {
+    const tally = design.trial.tally;
+    if (!tally) return 0;
+    const amount = Number(resolve(tally.add, { ...trialValues, answer: { ...answers.current }, ...known }));
+    return tallied.current + (Number.isFinite(amount) ? amount : 0);
+  }
 
   const finishTrial = useCallback((early = false) => {
     // `ended` as well as `settled`: once a timed block has handed its rows over, a press
@@ -296,6 +323,27 @@ export function Runner({
 
     settled.current = true;
     setRetryHint(null);
+
+    // The staircase rule: `down` right answers in a row make it one step harder, `up` wrong
+    // answers one step easier. An answer that is neither (no correct answer exists) leaves it.
+    for (const fac of design.factors) {
+      const rule = fac.staircase;
+      const st = stairs.current[fac.name];
+      if (!rule || !st || correct === null) continue;
+      const harder = rule.harder === 'higher' ? 1 : -1;
+      const clamp = (v: number) => Math.min(rule.max ?? Infinity, Math.max(rule.min ?? -Infinity, v));
+      // Rounded to the step's own precision, so 0.1 + 0.2 does not drift into 0.30000000000000004.
+      const tidy = (v: number) => Number(v.toFixed(6));
+      if (correct) {
+        st.right += 1;
+        st.wrong = 0;
+        if (st.right >= (rule.down ?? 2)) { st.level = tidy(clamp(st.level + harder * rule.step)); st.right = 0; }
+      } else {
+        st.wrong += 1;
+        st.right = 0;
+        if (st.wrong >= (rule.up ?? 1)) { st.level = tidy(clamp(st.level - harder * rule.step)); st.wrong = 0; }
+      }
+    }
     const wasTimedOut = !early && timedOut.current;
 
     const extra: Record<string, string> = {};
@@ -318,7 +366,11 @@ export function Runner({
     const payload = {
       // First, so everything the definition itself stores wins over a script's column.
       ...sandboxPayload.current,
-      ...payloadOf(design,{ ...trial, values: { ...trial.values, ...outcomeValues.current } }),
+      ...payloadOf(design, { ...trial, values: {
+        ...trial.values,
+        ...outcomeValues.current,
+        ...(design.trial.tally ? { [design.trial.tally.name]: tallyNow(trial.values, outcomeValues.current) } : {}),
+      } }),
       ...(stage ? { stage } : {}),
       ...(repetition !== undefined ? { repetition } : {}),
       // A component phase can add columns of its own. Last, so it cannot quietly overwrite
@@ -376,6 +428,8 @@ export function Runner({
     }
 
     timedOut.current = false;
+    // This trial's amount joins the total for the trials after it.
+    if (design.trial.tally) tallied.current = tallyNow(trial.values, outcomeValues.current);
 
     // Per-outcome messages, when the definition has them. They time out by themselves, so a
     // speeded task keeps its pace instead of waiting on a Next button after every miss.
@@ -945,7 +999,122 @@ function ResponseView({ step, values, rtl, onAnswer, highlight, deadlineMs }: {
     return <WordListInput rtl={rtl} onAnswer={onAnswer} max={step.maxWords} deadlineMs={deadlineMs} />;
   }
 
+  if (step.kind === 'location') {
+    return <LocationInput step={step} values={values} rtl={rtl} onAnswer={onAnswer} />;
+  }
+
+  if (step.kind === 'ordered') {
+    return <OrderedInput step={step} values={values} rtl={rtl} onAnswer={onAnswer} />;
+  }
+
   return null;
+}
+
+/**
+ * A square to tap WHERE. The answer is the point, "x,y" from 0 to 1, top-left at 0,0 —
+ * measured on the square itself, so a phone and a laptop give the same numbers for the same
+ * place. Answered on pointer down, like every other control here.
+ */
+function LocationInput({ step, values, rtl, onAnswer }: {
+  step: Extract<ResponseStep, { kind: 'location' }>;
+  values: Record<string, unknown>;
+  rtl: boolean;
+  onAnswer: (value: string) => void;
+}) {
+  const [mark, setMark] = useState<{ x: number; y: number } | null>(null);
+  const size = step.size ?? 320;
+  return (
+    <div className="flex flex-col items-center gap-2">
+      <div data-response="location" role="button" aria-label={rtl ? 'הקישו במקום' : 'Tap the place'}
+        onPointerDown={e => {
+          e.preventDefault();
+          const box = e.currentTarget.getBoundingClientRect();
+          const x = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width));
+          const y = Math.min(1, Math.max(0, (e.clientY - box.top) / box.height));
+          setMark({ x, y });
+          onAnswer(`${x.toFixed(3)},${y.toFixed(3)}`);
+        }}
+        style={{
+          position: 'relative', width: squareSide(size), aspectRatio: '1 / 1', boxSizing: 'border-box',
+          border: '2px solid #64748b', borderRadius: 8, touchAction: 'none', cursor: 'crosshair',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
+        }}>
+        {step.display && <DisplayView node={step.display} values={values} />}
+        {mark && (
+          <div aria-hidden style={{
+            position: 'absolute', left: `${mark.x * 100}%`, top: `${mark.y * 100}%`,
+            width: 18, height: 18, marginLeft: -9, marginTop: -9, borderRadius: '50%',
+            border: '3px solid #a78bfa',
+          }} />
+        )}
+      </div>
+      <p className="text-xs text-gray-500" dir={rtl ? 'rtl' : 'ltr'}>{rtl ? 'הקישו במקום' : 'Tap the place'}</p>
+    </div>
+  );
+}
+
+/**
+ * Buttons tapped in order. Each tap is shown — the button lights and the count goes up —
+ * and the answer goes in by itself after the last one. Clear starts again, because one
+ * slip on a phone should not cost a whole Corsi trial.
+ */
+function OrderedInput({ step, values, rtl, onAnswer }: {
+  step: Extract<ResponseStep, { kind: 'ordered' }>;
+  values: Record<string, unknown>;
+  rtl: boolean;
+  onAnswer: (value: string) => void;
+}) {
+  const [taps, setTaps] = useState<string[]>([]);
+  const [lit, setLit] = useState<number | null>(null);
+  const length = Math.max(1, Number(resolve(step.length, values) ?? 1) || 1);
+  const tap = (value: string, i: number) => {
+    const next = [...taps, value];
+    setLit(i);
+    setTimeout(() => setLit(current => (current === i ? null : current)), 180);
+    if (next.length >= length) { setTaps([]); onAnswer(next.join(',')); return; }
+    setTaps(next);
+  };
+  const face = (opt: Extract<ResponseStep, { kind: 'ordered' }>['options'][number]) => {
+    const label = String(resolve(rtl && opt.labelHe ? opt.labelHe : opt.label, values) ?? '');
+    return opt.display ? <DisplayView node={opt.display} values={values} /> : label;
+  };
+  const buttonClass = (i: number) => `w-20 h-20 rounded-lg border-2 touch-manipulation flex items-center justify-center text-2xl font-semibold transition-colors ${
+    lit === i ? 'border-purple-400 bg-purple-400 text-white' : 'border-gray-500 bg-gray-100 text-gray-900'}`;
+  const press = (value: string, i: number) => ({
+    onPointerDown: (e: React.PointerEvent) => { e.preventDefault(); tap(value, i); },
+    onClick: (e: React.MouseEvent) => { if (e.detail === 0) tap(value, i); },
+  });
+
+  return (
+    <div className="flex flex-col items-center gap-3 w-full" data-response="ordered">
+      {step.layout === 'positioned' ? (
+        <div style={{ position: 'relative', width: '100%', height: 400 }}>
+          {step.options.map((opt, i) => (
+            <button key={i} {...press(String(opt.value), i)} className={buttonClass(i)} aria-label={String(opt.label)}
+              style={{ position: 'absolute', ...positionedPlace(resolve(opt.at, values)), transform: 'translate(-50%, -50%)' }}>
+              {face(opt)}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="flex gap-3 flex-wrap justify-center" style={{ direction: 'ltr', maxWidth: 'min(92vw, 520px)' }}>
+          {step.options.map((opt, i) => (
+            <button key={i} {...press(String(opt.value), i)} className={buttonClass(i)} aria-label={String(opt.label)}>
+              {face(opt)}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="flex items-center gap-4 text-sm text-gray-400" dir={rtl ? 'rtl' : 'ltr'}>
+        <span>{taps.length} / {length}</span>
+        {taps.length > 0 && (
+          <button onClick={() => setTaps([])} className="px-3 py-1 rounded-lg border border-gray-600 text-gray-300">
+            {rtl ? 'ניקוי' : 'Clear'}
+          </button>
+        )}
+      </div>
+    </div>
+  );
 }
 
 /**

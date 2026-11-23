@@ -62,7 +62,9 @@ so this filter is what makes the output trustworthy.
   can produce — text, shapes, images, and also **motion, animation, flicker, rapid
   sequences and sound**. Moving dots, letter/picture streams (RSVP, flicker, apparent
   motion), gliding objects and layered displays are built-in display kinds (`dots`,
-  `sequence`, `moving`, `overlay`); anything else is a *custom display*, a short
+  `sequence`, `moving`, `overlay`), and so are tones and sound files, Gabor patches,
+  tapping a location or tapping in order, adaptive staircases, task switching, n-back,
+  reversal learning and running scores; anything else is a *custom display*, a short
   sandboxed script for the one phase that needs it. Adaptive procedures and trial-to-trial dependence (staircases,
   n-back, task switching) are buildable the same way.
 - ⚠️ **Recreatable with caveats** — needs **image files the user must supply** (specific
@@ -167,9 +169,10 @@ examples in `lib/experiment-runtime/` show which.
 
 **`new-cognitive-experiment`** — generates real Next.js pages. Kept for the site's own
 developers; do not use it for a lecturer's experiment. Anything the standard displays
-cannot show — sound, clicking a location, object tracking, staircases, n-back — is a
-definition with a **custom display** phase (moving dots, RSVP, flicker and apparent motion
-are not: they have display kinds of their own, `dots` and `sequence`) (`CustomDisplay` in
+cannot show — object tracking, dragging, a puzzle with its own state — is a definition with
+a **custom display** phase (moving dots, RSVP, flicker, sound, staircases, n-back, task
+switching, Corsi and location answers are not: they are built in — see
+`lib/experiment-runtime/paradigms.ts`) (`CustomDisplay` in
 `lib/experiment-runtime/schema.ts`), which stays editable, versioned and buildable from
 the website.
 

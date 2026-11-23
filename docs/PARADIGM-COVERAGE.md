@@ -168,23 +168,31 @@ per studied item.
 | Go/No-Go | withheld response, built for Posner cueing |
 | Implicit association test | its blocks are the mapping switches |
 
-### ⚙ Needs one of the remaining gaps — 10
+### ✅ Closed by sequence factors, staircases, sound and new answers — 9
 
-| Paradigm | Missing |
+Every one of these was a gap; each now has a worked example in
+`lib/experiment-runtime/paradigms.ts` that validates, dry-runs and is taken through the
+automatic run-through by the browser suite.
+
+| Paradigm | Built with |
 |---|---|
-| Task switching | trial history (switch vs repeat) |
-| N-back | trial history |
-| Iowa gambling task | trial history + running score feedback |
-| Probabilistic reversal learning | trial history |
-| Stop-signal | adaptive stop-signal delay |
-| Digit span / Corsi | adaptive span + ordered-sequence response |
-| Weber / JND | adaptive staircase |
-| Dichotic listening | stereo audio |
-| Attentional blink | RSVP stream within a trial |
-| Change blindness | alternating display within a trial |
+| Task switching | `previous` factor (switch vs repeat) — `TASK_SWITCHING` |
+| N-back | `nBack` factor — `N_BACK` |
+| Iowa gambling task | `weights` + derived payoffs + `trial.tally` — `IOWA_GAMBLING` |
+| Probabilistic reversal learning | `schedule` + `weights` + outcomes — `REVERSAL_LEARNING` |
+| Weber / JND, motion and contrast thresholds | `staircase` factor — `MOTION_THRESHOLD` |
+| Digit span / Corsi | `sequence` display + `ordered` answer — `CORSI` |
+| Dichotic listening, oddball | `tone` / `sound` with `ear` — `AUDITORY_ODDBALL` |
+| Attentional blink | `sequence` display (RSVP), streams in a pool, `textMatch` |
+| Change blindness | `sequence` with `repeat` (flicker paradigm) |
 
-**Trial history alone unlocks 4**, and is now the single largest remaining gap. Adaptive
-difficulty unlocks 3. Those two are what is left worth building.
+Also new beside them: Gabor patches (`gabor` — `GABOR_ORIENTATION`), spatial memory and
+localisation (`spot` + `location` answer + `near` — `SPATIAL_MEMORY`), and random-dot
+kinematograms (`dots` — `experiments/invisibleMotionLearning.json`).
+
+**Still open — 1.** Stop-signal: the stop-signal delay can be a `staircase`, but a go press
+made before the delay has passed would count as too early. It needs the response to stay
+open across the delay on go trials, which the phase model does not yet say.
 
 ### ◐ Buildable as a declared simplification — 4
 
@@ -214,12 +222,15 @@ decides whether the simplification is acceptable.
 
 | | Count | Share |
 |---|---|---|
-| Buildable now | 31 | 63% |
-| + the remaining gaps | 41 | 84% |
-| + declared simplifications | 45 | 92% |
-| Out of scope | 4 | 8% |
+| Buildable now | 40 | 82% |
+| + declared simplifications | 44 | 90% |
+| Still open (stop-signal) | 1 | 2% |
+| Out of scope (or a custom display) | 4 | 8% |
 
-**63% with the model as it stands. 92% after the remaining additive features.**
+**82% with the model as it stands, 90% with the declared simplifications.** The four left
+are not blocked by the schema any more so much as by their stimuli: video, synchronised
+audio-video, a puzzle with its own state, continuous mouse tracking. The last two can be a
+custom display; the first two need video files and a video display.
 
 Two of the original six gaps are closed — withheld responses and block structure — which
 moved Go/No-Go and the implicit association test into "buildable now". The prediction that

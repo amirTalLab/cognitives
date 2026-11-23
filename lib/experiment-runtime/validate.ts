@@ -13,7 +13,7 @@
 // scripts/definition.mjs, which runs the real validator from the terminal under Node's
 // type stripping — that leaves a value import of a types-only module behind and fails.
 import type { ExperimentDefinition, Factor, PoolItem, ResponseStep, Stage } from './schema';
-import { excluded, MAX_TRIALS, NO_RESPONSE } from './trials';
+import { excluded, isCrossed, MAX_TRIALS, NO_RESPONSE } from './trials';
 import { ONBOARDING_COMPONENTS, PHASE_COMPONENTS } from './component-names';
 import { SANDBOX_MAX_SCRIPT, scriptSyntaxError } from './sandbox';
 import { dryRun } from './dryrun';
@@ -96,6 +96,15 @@ function availableNames(def: ExperimentDefinition): Set<string> {
     // An outcome may be an object — a pair of reward flags, say — and the field read out of
     // it is only knowable at run time, so the whole subtree is treated as in scope.
     names.add(`${outcome.name}.*`);
+  }
+  // A running total is a value like any other once the run is under way.
+  if (typeof def.trial?.tally?.name === 'string') names.add(def.trial.tally.name);
+  for (const entry of def.stages ?? []) {
+    const blocks = (entry as unknown as { stages?: Stage[] }).stages ?? [entry as Stage];
+    for (const block of blocks) {
+      const tally = (block as Stage | undefined)?.trial?.tally;
+      if (typeof tally?.name === 'string') names.add(tally.name);
+    }
   }
 
   // The between-subject item is in scope everywhere, exactly like a factor, so a display
@@ -490,6 +499,20 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
   responseShapes.forEach((s, i) => {
     if (!isObj(s)) return bad(`Response #${i + 1}`, 'an object');
     if (!isStr((s as ResponseStep).kind)) bad(`Response #${i + 1}'s "kind"`, 'a string');
+    const r = s as Record<string, unknown>;
+    // A kind the runner does not know draws no controls, and the trial waits for ever.
+    const KINDS = ['choice', 'multiSelect', 'rating', 'slider', 'number', 'text', 'wordList', 'drawing', 'location', 'ordered', 'none'];
+    if (isStr(r.kind) && !KINDS.includes(r.kind)) {
+      err(`Response #${i + 1} is a "${r.kind}" response, which does not exist, so there would be no way to answer. The kinds are: ${KINDS.join(', ')}.`);
+    }
+    if (r.kind === 'ordered') {
+      if (!Array.isArray(r.options) || r.options.length < 2) bad(`Response #${i + 1}'s "options"`, 'at least two buttons to tap in order');
+      const len = r.length;
+      if (len === undefined) bad(`Response #${i + 1}'s "length"`, 'how many taps make an answer');
+      else if (!(isStr(len) && /^\{.+\}$/.test(len)) && !(Number.isInteger(len) && (len as number) >= 1)) {
+        bad(`Response #${i + 1}'s "length"`, 'a whole number of taps, or a reference to one');
+      }
+    }
   });
 
   // Same guest list for the gate before the first trial.
@@ -539,6 +562,20 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
    * could not do the task at all, which is indistinguishable from a real floor effect.
    */
   function checkWithin(rule: Record<string, unknown>, at: string) {
+    // A rule the scorer does not know would score every trial as nothing at all.
+    const RULES = ['matchesFactor', 'mapping', 'within', 'textMatch', 'reported', 'near', 'none'];
+    if (typeof rule.kind === 'string' && !RULES.includes(rule.kind)) {
+      issues.push({ severity: 'error', message: `${at} is a "${rule.kind}" rule, which does not exist. The rules are: ${RULES.join(', ')}.` });
+      return;
+    }
+    if (rule.kind === 'near') {
+      if (!isStr(rule.factor)) bad(`${at}'s "factor"`, 'the name of where the target is');
+      const w = rule.within;
+      if (!(isStr(w) && /^\{.+\}$/.test(w)) && !(typeof w === 'number' && w > 0 && w <= 1.5)) {
+        bad(`${at}'s "within"`, 'how close counts as right, on the 0–1 scale of the area (e.g. 0.1)');
+      }
+      return;
+    }
     if (rule.kind !== 'within') return;
     if (!isStr(rule.factor)) bad(`${at}'s "factor"`, 'the name of the value being estimated');
     // A reference is allowed and often necessary: the margin belongs to the stimulus, and a
@@ -762,6 +799,8 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
       }
       continue;
     }
+    // Set by the sequence rather than drawn: checked on their own, in sequenceFactorIssues.
+    if (factor.schedule || factor.previous || factor.nBack || factor.staircase) continue;
     if (!factor.levels && !factor.from && !factor.fromEach) {
       err(`Factor "${factor.name}" has neither levels nor a pool to draw from.`);
       continue;
@@ -825,7 +864,7 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
   // stratified draw takes `sample` at EACH level, so the count is the number of levels times
   // the sample — not the sample.
   const cells = def.factors
-    .filter(f => !f.counterbalance && !f.derivedFrom)
+    .filter(isCrossed)
     .reduce((n, f) => n * levelCount(f, def.pools), 1);
   const total = cells * def.repetitions;
   if (total === 0) err('The design produces no trials.');
@@ -1073,7 +1112,7 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
   // numeric levels either way.
   if (def.exclude?.length) {
     const crossedFactors = new Map(
-      def.factors.filter(f => !f.counterbalance && !f.derivedFrom).map(f => [f.name, f]),
+      def.factors.filter(isCrossed).map(f => [f.name, f]),
     );
 
     for (const [i, pattern] of def.exclude.entries()) {
@@ -1365,6 +1404,19 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
   // ── Every display, in every block ──────────────────────────────────────────
   issues.push(...displayIssuesIn(def));
 
+  // ── Factors set by the sequence, in every block ────────────────────────────
+  issues.push(...sequenceFactorIssues(def.factors, ''));
+  for (const entry of def.stages ?? []) {
+    const blocks = isObjLike(entry) && Array.isArray((entry as { stages?: unknown }).stages)
+      ? (entry as { stages: unknown[] }).stages
+      : [entry];
+    for (const block of blocks) {
+      if (!isObjLike(block) || !Array.isArray(block.factors)) continue;
+      const name = typeof block.name === 'string' ? ` (block "${block.name}")` : ' (a later block)';
+      issues.push(...sequenceFactorIssues(block.factors as Factor[], name));
+    }
+  }
+
   // ── A dry run, once the definition is sound enough to plan ──────────────────
   //
   // Builds every block for several simulated participants and looks at every trial: a
@@ -1382,6 +1434,111 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
   return issues;
 }
 
+// ─── Factors set by the sequence ──────────────────────────────────────────────
+//
+// weights, schedule, previous, nBack and staircase are filled in once the order is known.
+// Each is checked for the shape the builder needs: a schedule with no values would leave the
+// factor empty on every trial, a staircase with no step would never move.
+
+function sequenceFactorIssues(factors: Factor[], where: string): ValidationIssue[] {
+  const out: ValidationIssue[] = [];
+  const err = (message: string) => out.push({ severity: 'error', message });
+  if (!Array.isArray(factors)) return out;
+  const byName = new Map(factors.filter(f => f && typeof f.name === 'string').map(f => [f.name, f]));
+  const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+  for (const f of factors) {
+    if (!f || typeof f !== 'object') continue;
+    const at = `Factor "${f.name}"${where}`;
+    const raw = f as unknown as Record<string, unknown>;
+    const kinds = ['weights', 'schedule', 'previous', 'nBack', 'staircase', 'derivedFrom']
+      .filter(k => raw[k] !== undefined);
+    if (kinds.length > 1) {
+      err(`${at} is set more than one way (${kinds.join(', ')}). Give it exactly one.`);
+      continue;
+    }
+
+    if (f.weights !== undefined) {
+      if (!Array.isArray(f.levels) || f.levels.length === 0) {
+        err(`${at} has "weights" but no "levels" to weigh.`);
+      } else if (!Array.isArray(f.weights) || f.weights.length !== f.levels.length || !f.weights.every(w => num(w) && w >= 0)) {
+        err(`${at} needs one non-negative weight per level: ${f.levels.length} level(s), so ${f.levels.length} weight(s).`);
+      } else if (!(f.weights.reduce((a, b) => a + b, 0) > 0)) {
+        err(`${at}'s weights are all zero, so no level could ever be drawn.`);
+      }
+    }
+
+    if (f.schedule !== undefined) {
+      if (!Array.isArray(f.schedule) || f.schedule.length === 0) {
+        err(`${at}'s "schedule" must be a list of { "count": n, "value": ... } segments.`);
+      } else {
+        f.schedule.forEach((seg, i) => {
+          if (!seg || typeof seg !== 'object' || seg.value === undefined) {
+            err(`${at}'s schedule segment #${i + 1} has no "value".`);
+          } else if (seg.count !== undefined && !(Number.isInteger(seg.count) && seg.count > 0)) {
+            err(`${at}'s schedule segment #${i + 1} needs a whole-number "count" of at least 1 (or none, on the last segment).`);
+          } else if (seg.count === undefined && i < f.schedule!.length - 1) {
+            err(`${at}'s schedule segment #${i + 1} has no "count", so the segments after it could never be reached. Only the last segment may leave it out.`);
+          }
+        });
+      }
+    }
+
+    if (f.previous !== undefined) {
+      const p = f.previous;
+      if (!p || typeof p !== 'object' || typeof p.factor !== 'string') {
+        err(`${at}'s "previous" must name the "factor" to compare with the trial before.`);
+      } else {
+        const source = byName.get(p.factor.split('.')[0]);
+        if (!source) err(`${at} compares "${p.factor}" with the previous trial, but there is no such factor.`);
+        else if (source.derivedFrom || source.previous || source.nBack) {
+          err(`${at} compares "${p.factor}", which is itself computed from other factors. Compare one that is drawn or crossed.`);
+        }
+        if (p.same === undefined || p.different === undefined) err(`${at}'s "previous" needs both "same" and "different" values.`);
+      }
+    }
+
+    if (f.nBack !== undefined) {
+      const nb = f.nBack;
+      if (!nb || typeof nb !== 'object') {
+        err(`${at}'s "nBack" must be { "n", "target", "when", "levels" }.`);
+      } else {
+        if (!(Number.isInteger(nb.n) && nb.n >= 1)) err(`${at}'s "nBack.n" must be a whole number of at least 1.`);
+        if (!Array.isArray(nb.levels) || nb.levels.length < 2) {
+          err(`${at}'s "nBack.levels" needs at least two values, or a non-target could never differ from the one n back.`);
+        }
+        const target = typeof nb.target === 'string' ? byName.get(nb.target) : undefined;
+        if (!target) err(`${at}'s "nBack.target" must name the factor that marks target trials.`);
+        else if (!target.levels?.some(l => String(l) === String(nb.when))) {
+          err(`${at} repeats on trials where "${nb.target}" is "${String(nb.when)}", but that is not one of its levels, so there would never be a target.`);
+        }
+      }
+    }
+
+    if (f.staircase !== undefined) {
+      const st = f.staircase;
+      if (!st || typeof st !== 'object' || !num(st.start) || !num(st.step) || !(st.step > 0)) {
+        err(`${at}'s "staircase" needs a numeric "start" and a positive "step".`);
+      } else {
+        if (st.min !== undefined && !num(st.min)) err(`${at}'s staircase "min" must be a number.`);
+        if (st.max !== undefined && !num(st.max)) err(`${at}'s staircase "max" must be a number.`);
+        if (num(st.min) && num(st.max) && st.min > st.max) err(`${at}'s staircase "min" is above its "max".`);
+        if ((num(st.min) && st.start < st.min) || (num(st.max) && st.start > st.max)) {
+          err(`${at}'s staircase starts at ${st.start}, outside its own range.`);
+        }
+        for (const key of ['down', 'up'] as const) {
+          const v = st[key];
+          if (v !== undefined && !(Number.isInteger(v) && v >= 1)) err(`${at}'s staircase "${key}" must be a whole number of at least 1.`);
+        }
+        if (st.harder !== undefined && st.harder !== 'lower' && st.harder !== 'higher') {
+          err(`${at}'s staircase "harder" must be "lower" or "higher".`);
+        }
+      }
+    }
+  }
+  return out;
+}
+
 // ─── Displays ─────────────────────────────────────────────────────────────────
 //
 // The renderer draws what it recognises and nothing else, so before this check a display it
@@ -1395,6 +1552,7 @@ export const DISPLAY_KINDS = [
   'text', 'fixation', 'blank', 'mask', 'pair', 'svgPath', 'shape', 'image', 'composite',
   'array', 'positioned', 'stack', 'row', 'frame', 'switch',
   'dots', 'sequence', 'moving', 'overlay',
+  'tone', 'sound', 'gabor', 'spot',
 ] as const;
 
 /**
@@ -1406,6 +1564,9 @@ const LIKELY_KIND: [RegExp, string][] = [
   [/rsvp|stream|sequen|flicker|flash|serial/i, 'sequence'],
   [/mov|motion|anim|glide|translat|spin|rotat/i, 'moving'],
   [/layer|overlay|over|behind|superim/i, 'overlay'],
+  [/tone|beep|pitch|freq|sine|oscil/i, 'tone'],
+  [/sound|audio|voice|speech|music|wav|mp3/i, 'sound'],
+  [/gabor|grating|stripe|sinus/i, 'gabor'],
   [/word|label|letter|string/i, 'text'],
   [/cross|fix/i, 'fixation'],
   [/empty|none|nothing/i, 'blank'],
@@ -1419,6 +1580,8 @@ const DOT_NOISE = ['position', 'direction', 'walk'];
 const DOT_SIGNAL = ['same', 'fresh'];
 const APERTURES = ['circle', 'square'];
 const MOVE_REPEAT = ['none', 'loop', 'bounce'];
+const EARS = ['both', 'left', 'right'];
+const WAVES = ['sine', 'square', 'triangle', 'sawtooth'];
 /** Kept in step with MAX_DOTS in motion.ts. */
 const MAX_DOT_COUNT = 1000;
 
@@ -1617,6 +1780,45 @@ function checkDisplay(node: unknown, at: string, out: ValidationIssue[]): void {
       } else {
         list(node.items, 'items');
       }
+      break;
+    }
+
+    case 'tone': {
+      if (node.frequency === undefined) err(`${at}: a "tone" display needs "frequency" (in Hz, e.g. 440).`);
+      const hz = literal(node.frequency);
+      if (hz !== undefined && !(Number(hz) >= 20 && Number(hz) <= 20000)) {
+        err(`${at}: "frequency" must be an audible pitch between 20 and 20000 Hz, not ${JSON.stringify(hz)}.`);
+      }
+      if (node.durationMs !== undefined) positiveMs('durationMs', false);
+      const vol = literal(node.volume);
+      if (vol !== undefined && !(Number(vol) > 0 && Number(vol) <= 1)) err(`${at}: "volume" is from 0 to 1, not ${JSON.stringify(vol)}.`);
+      oneOf('ear', EARS);
+      oneOf('wave', WAVES);
+      child(node.visual, 'visual', false);
+      break;
+    }
+    case 'sound': {
+      if (node.src === undefined) err(`${at}: a "sound" display needs "src", the sound file.`);
+      const vol = literal(node.volume);
+      if (vol !== undefined && !(Number(vol) > 0 && Number(vol) <= 1)) err(`${at}: "volume" is from 0 to 1, not ${JSON.stringify(vol)}.`);
+      oneOf('ear', EARS);
+      child(node.visual, 'visual', false);
+      break;
+    }
+    case 'spot': {
+      for (const axis of ['x', 'y']) {
+        if (node[axis] === undefined) { err(`${at}: a "spot" display needs "${axis}" (0 to 1).`); continue; }
+        const v = literal(node[axis]);
+        if (v !== undefined && !(Number(v) >= 0 && Number(v) <= 1)) err(`${at}: "${axis}" is from 0 to 1 across the square, not ${JSON.stringify(v)}.`);
+      }
+      break;
+    }
+    case 'gabor': {
+      if (node.orientation === undefined) err(`${at}: a "gabor" display needs "orientation" (degrees; 0 is vertical stripes).`);
+      const c = literal(node.contrast);
+      if (c !== undefined && !(Number(c) >= 0 && Number(c) <= 100)) err(`${at}: "contrast" is a percent from 0 to 100, not ${JSON.stringify(c)}.`);
+      const cycles = literal(node.cycles);
+      if (cycles !== undefined && !(Number(cycles) > 0 && Number(cycles) <= 40)) err(`${at}: "cycles" must be between 0 and 40 stripes across the patch.`);
       break;
     }
 

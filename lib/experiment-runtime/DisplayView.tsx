@@ -10,6 +10,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Display } from './schema';
 import { lookup, resolve, seededRandom } from './trials';
 import { dotField, dotParams, movingAt, sequenceIndex } from './motion';
+import { playSound, playTone, unlockAudioOnGesture } from './audio';
+
+// Sound needs one tap on the page first; Begin is always that tap.
+unlockAudioOnGesture();
 
 type Values = Record<string, unknown>;
 
@@ -344,9 +348,10 @@ function DotsView({ node, values }: { node: Extract<Display, { kind: 'dots' }>; 
       background: resolve(node.background, values) === undefined
         ? '#000000'
         : color(resolve(node.background, values) as string),
-      pending: 0,
     };
   });
+  // Time owed to the next fixed step, when the dots step at frameMs rather than every frame.
+  const pending = useRef(0);
 
   useFrames((_elapsed, dt) => {
     const { params: p, field } = setup;
@@ -354,10 +359,10 @@ function DotsView({ node, values }: { node: Extract<Display, { kind: 'dots' }>; 
       if (p.frameMs > 0) {
         // Fixed steps, like the old monitors the papers used. At most a few per frame, so a
         // stall does not turn into a burst.
-        setup.pending += dt;
+        pending.current += dt;
         let steps = 0;
-        while (setup.pending >= p.frameMs && steps < 4) { field.step(p.frameMs); setup.pending -= p.frameMs; steps++; }
-        if (steps === 4) setup.pending = 0;
+        while (pending.current >= p.frameMs && steps < 4) { field.step(p.frameMs); pending.current -= p.frameMs; steps++; }
+        if (steps === 4) pending.current = 0;
       } else {
         field.step(dt);
       }
@@ -498,6 +503,95 @@ function MovingView({ node, values }: { node: Extract<Display, { kind: 'moving' 
   );
 }
 
+/** What is on screen while a sound plays: the definition's own, or a note. Never nothing. */
+function SoundVisual({ visual, values }: { visual?: Display; values: Values }) {
+  return visual
+    ? <DisplayView node={visual} values={values} />
+    : <div className="text-5xl text-gray-500 select-none" aria-hidden>♪</div>;
+}
+
+const earOf = (v: unknown): 'both' | 'left' | 'right' => (v === 'left' || v === 'right' ? v : 'both');
+
+/** Plays once, when the phase starts. Stopped if the phase ends first. */
+function ToneView({ node, values }: { node: Extract<Display, { kind: 'tone' }>; values: Values }) {
+  const [opts] = useState(() => {
+    const wave = resolve(node.wave, values);
+    const volume = Number(resolve(node.volume, values) ?? 0.3);
+    return {
+      frequency: Number(resolve(node.frequency, values) ?? 440),
+      durationMs: Number(resolve(node.durationMs, values) ?? 300),
+      volume: Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 0.3,
+      ear: earOf(resolve(node.ear, values)),
+      wave: (['sine', 'square', 'triangle', 'sawtooth'].includes(String(wave)) ? wave : 'sine') as OscillatorType,
+    };
+  });
+  useEffect(() => playTone(opts), [opts]);
+  return <div data-display="tone"><SoundVisual visual={node.visual} values={values} /></div>;
+}
+
+function SoundView({ node, values }: { node: Extract<Display, { kind: 'sound' }>; values: Values }) {
+  const [opts] = useState(() => {
+    const volume = Number(resolve(node.volume, values) ?? 1);
+    return {
+      url: assetUrl(String(resolve(node.src, values) ?? ''), values[ASSET_BASE_KEY]),
+      volume: Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 1,
+      ear: earOf(resolve(node.ear, values)),
+    };
+  });
+  useEffect(() => playSound(opts.url, opts), [opts]);
+  return <div data-display="sound"><SoundVisual visual={node.visual} values={values} /></div>;
+}
+
+/** A Gabor patch, drawn once into a canvas: a sine grating under a Gaussian window, on grey. */
+function GaborView({ node, values }: { node: Extract<Display, { kind: 'gabor' }>; values: Values }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const size = Number(resolve(node.size, values) ?? 200) || 200;
+  const orientation = Number(resolve(node.orientation, values) ?? 0) || 0;
+  const contrast = Math.min(100, Math.max(0, Number(resolve(node.contrast, values) ?? 100))) / 100;
+  const cycles = Number(resolve(node.cycles, values) ?? 5) || 5;
+  const phase = (Number(resolve(node.phase, values) ?? 0) || 0) * Math.PI / 180;
+
+  useEffect(() => {
+    const el = canvas.current;
+    const ctx = el?.getContext('2d');
+    if (!el || !ctx) return;
+    // Drawn at a fixed resolution and scaled by CSS: the stripes are smooth, so nothing is
+    // lost, and a phone never computes more pixels than a laptop.
+    const n = 256;
+    el.width = n; el.height = n;
+    const img = ctx.createImageData(n, n);
+    const theta = orientation * Math.PI / 180;
+    const sigma = 0.18;
+    for (let py = 0; py < n; py++) {
+      for (let px = 0; px < n; px++) {
+        // Centred, in units of the patch width.
+        const x = px / n - 0.5, y = py / n - 0.5;
+        // 0° gives vertical stripes; positive angles tilt them clockwise on screen.
+        const along = x * Math.cos(theta) + y * Math.sin(theta);
+        const envelope = Math.exp(-(x * x + y * y) / (2 * sigma * sigma));
+        const lum = 0.5 + 0.5 * contrast * envelope * Math.sin(2 * Math.PI * cycles * along + phase);
+        const v = Math.round(Math.min(1, Math.max(0, lum)) * 255);
+        const i = (py * n + px) * 4;
+        img.data[i] = v; img.data[i + 1] = v; img.data[i + 2] = v; img.data[i + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }, [orientation, contrast, cycles, phase]);
+
+  return (
+    <canvas ref={canvas} data-display="gabor" data-orientation={orientation} aria-hidden
+      style={{ width: `min(${size}px, 60vw, 40vh)`, aspectRatio: '1 / 1', display: 'block', borderRadius: 4 }} />
+  );
+}
+
+/**
+ * The square a `spot` sits in and a `location` answer is tapped in — one formula, so the two
+ * are always the same size on the same screen.
+ */
+export function squareSide(size: number | undefined): string {
+  return `min(${size ?? 320}px, 86vw, 50vh)`;
+}
+
 export function DisplayView({ node, values }: { node: Display; values: Values }) {
   // A missing child — a `positioned` with no content — used to throw here and take the whole
   // trial screen with it. The validator reports it; this keeps an old definition running.
@@ -511,6 +605,33 @@ export function DisplayView({ node, values }: { node: Display; values: Values })
 
     case 'moving':
       return <MovingView node={node} values={values} />;
+
+    case 'tone':
+      return <ToneView node={node} values={values} />;
+
+    case 'sound':
+      return <SoundView node={node} values={values} />;
+
+    case 'gabor':
+      return <GaborView node={node} values={values} />;
+
+    case 'spot': {
+      const x = Math.min(1, Math.max(0, Number(resolve(node.x, values) ?? 0.5) || 0));
+      const y = Math.min(1, Math.max(0, Number(resolve(node.y, values) ?? 0.5) || 0));
+      const dot = Number(resolve(node.dotSize, values) ?? 22) || 22;
+      return (
+        <div data-display="spot" style={{
+          position: 'relative', width: squareSide(node.size), aspectRatio: '1 / 1',
+          border: '2px solid #64748b', borderRadius: 8, boxSizing: 'border-box',
+        }}>
+          <div aria-hidden style={{
+            position: 'absolute', left: `${x * 100}%`, top: `${y * 100}%`,
+            width: dot, height: dot, marginLeft: -dot / 2, marginTop: -dot / 2, borderRadius: '50%',
+            background: color(resolve(node.color, values) as string | undefined),
+          }} />
+        </div>
+      );
+    }
 
     // Everything in the same place, the first at the back: a letter stream over moving dots.
     case 'overlay':

@@ -160,6 +160,87 @@ function levelsOf(
   return drawFrom({ pool: factor.from, sample: factor.sample, per: factor.per }, pools, rng, context);
 }
 
+/**
+ * Whether a factor is part of the cross. The others are filled in afterwards: derived ones
+ * from a table, counterbalanced ones alternately, and the ones below from the trial's
+ * place in the sequence or a fresh draw — none of them multiplies the number of trials.
+ */
+export function isCrossed(f: Factor): boolean {
+  return !f.counterbalance && !f.derivedFrom && !f.weights && !f.schedule && !f.previous && !f.nBack && !f.staircase;
+}
+
+/** A factor whose value depends on the trials before it, so it is set once the order is fixed. */
+function isHistory(f: Factor): boolean {
+  return !!(f.previous || f.nBack);
+}
+
+/** One value drawn with the given weights. */
+function weighted(levels: unknown[], weights: number[], rng: () => number): unknown {
+  const total = weights.reduce((a, w) => a + (w > 0 ? w : 0), 0);
+  if (!(total > 0)) return levels[Math.floor(rng() * levels.length)];
+  let r = rng() * total;
+  for (let i = 0; i < levels.length; i++) {
+    r -= weights[i] > 0 ? weights[i] : 0;
+    if (r < 0) return levels[i];
+  }
+  return levels[levels.length - 1];
+}
+
+/** The value a schedule gives the trial at this position. */
+function scheduled(schedule: NonNullable<Factor['schedule']>, position: number): unknown {
+  let start = 0;
+  for (const segment of schedule) {
+    const count = segment.count ?? Infinity;
+    if (position < start + count) return segment.value;
+    start += count;
+  }
+  return schedule[schedule.length - 1]?.value;
+}
+
+/**
+ * Values that depend on the trials before: "same task as last time or a switch", "the
+ * letter from two back". Set on the list in the order the participant will meet it, so it
+ * is right for the sequence actually run — practice included.
+ */
+function applyHistory(rows: Record<string, unknown>[], factors: Factor[], rng: () => number): Record<string, unknown>[] {
+  const history = factors.filter(isHistory);
+  if (history.length === 0) return rows;
+  const out: Record<string, unknown>[] = [];
+  rows.forEach((source, i) => {
+    // A copy: repetitions share row objects, and a value written into one would appear in
+    // every repeat of it.
+    const row = { ...source };
+    for (const f of history) {
+      if (f.previous) {
+        const p = f.previous;
+        const before = out[i - 1];
+        row[f.name] = !before
+          ? (p.first ?? 'first')
+          : String(lookup(p.factor, before)) === String(lookup(p.factor, row)) ? p.same : p.different;
+      }
+      if (f.nBack) {
+        const nb = f.nBack;
+        const back = out[i - nb.n];
+        const isTarget = String(row[nb.target]) === String(nb.when);
+        if (isTarget && back) {
+          row[f.name] = back[f.name];
+        } else {
+          // Too early in the list to repeat anything: it cannot be a target, whatever the
+          // cross drew. Recorded as the other level, so the data says what was shown.
+          if (isTarget && !back) {
+            const other = factors.find(x => x.name === nb.target)?.levels?.find(l => String(l) !== String(nb.when));
+            if (other !== undefined) row[nb.target] = other;
+          }
+          const choices = nb.levels.filter(l => !back || String(l) !== String(back[f.name]));
+          row[f.name] = (choices.length ? choices : nb.levels)[Math.floor(rng() * (choices.length || nb.levels.length))];
+        }
+      }
+    }
+    out.push(row);
+  });
+  return out;
+}
+
 /** Cartesian product of the crossed factors. */
 function cross(
   factors: Factor[],
@@ -215,18 +296,23 @@ export function buildTrials(
   const context = opts.context ?? {};
 
   const derived = def.factors.filter(f => f.derivedFrom);
+  const hasHistory = def.factors.some(isHistory);
   // A fixed practice set: the named factor draws every item of the practice pool instead of
   // its own levels — the hand-picked practice trials an experiment was designed with, rather
   // than a random handful of the main design.
   const fixed = practice ? def.practice?.from : undefined;
   const crossed = def.factors
-    .filter(f => !f.counterbalance && !f.derivedFrom)
+    .filter(isCrossed)
     .map(f => (fixed && f.name === fixed.factor
       // Every other way of choosing items is cleared, not just `levels`: a fixed practice
       // set means this pool and nothing else.
       ? { ...f, levels: undefined, from: fixed.pool, fromEach: undefined, sample: undefined, per: undefined }
       : f));
   const balanced = def.factors.filter(f => f.counterbalance && !f.derivedFrom);
+  // Drawn per trial, set by position, or adapted as the run goes: none are crossed.
+  const drawn = def.factors.filter(f => f.weights && f.levels && !f.derivedFrom);
+  const timed = def.factors.filter(f => f.schedule && !f.derivedFrom);
+  const adaptive = def.factors.filter(f => f.staircase && !f.derivedFrom);
 
   let rows = cross(crossed, def.pools, rng, context);
 
@@ -261,29 +347,51 @@ export function buildTrials(
     rows = rows.map((row, i) => ({ ...row, [factor.name]: levels[i % levels.length] }));
   }
 
+  for (const factor of drawn) {
+    rows = rows.map(row => ({ ...row, [factor.name]: weighted(factor.levels!, factor.weights!, rng) }));
+  }
+  for (const factor of timed) {
+    rows = rows.map((row, i) => ({ ...row, [factor.name]: scheduled(factor.schedule!, i) }));
+  }
+  // The starting level; the runner moves it as answers come in.
+  for (const factor of adaptive) {
+    rows = rows.map(row => ({ ...row, [factor.name]: factor.staircase!.start }));
+  }
+
   // Derived factors are computed last, since they read the values chosen above — including
   // counterbalanced ones, which is exactly the Posner case (cue side needs target side).
-  for (const factor of derived) {
-    rows = rows.map(row => {
-      const key = factor.derivedFrom!.map(name => String(lookup(name, row))).join('|');
-      const mapped = factor.mapping?.[key];
-      // A mapping value may itself point at another factor, so word superiority can say
-      // "in the word condition show {item.word}, in the single-letter condition show
-      // {item.letters}" — one item, three renderings, without three parallel pools.
-      return { ...row, [factor.name]: resolve(mapped, row) };
-    });
-  }
+  const derive = () => {
+    for (const factor of derived) {
+      rows = rows.map(row => {
+        const key = factor.derivedFrom!.map(name => String(lookup(name, row))).join('|');
+        const mapped = factor.mapping?.[key];
+        // A mapping value may itself point at another factor, so word superiority can say
+        // "in the word condition show {item.word}, in the single-letter condition show
+        // {item.letters}" — one item, three renderings, without three parallel pools.
+        return { ...row, [factor.name]: resolve(mapped, row) };
+      });
+    }
+  };
+  derive();
 
   // A practice block is drawn from the same design, so it rehearses the real task. Under
   // fixed order it takes the opening trials rather than a random handful, so practice
   // rehearses the beginning of the sequence the participant is about to meet.
   if (practice) {
     const count = def.practice?.count ?? 0;
-    rows = (fixedOrder ? rows : shuffle(rows, rng)).slice(0, count);
+    // Under trial history the order is already random and IS the design; reshuffling the
+    // practice subset would leave its "switch" and "two back" describing a different order.
+    rows = (fixedOrder || hasHistory ? rows : shuffle(rows, rng)).slice(0, count);
     // Practice made easier on purpose — strong motion before the near-threshold test. Laid
     // over the drawn trials, so everything else about them (direction, scoring) is unchanged.
     const set = def.practice?.set;
     if (set && typeof set === 'object') rows = rows.map(row => ({ ...row, ...set }));
+  }
+
+  // Trial history last, on the list exactly as it will run, then anything derived from it.
+  if (hasHistory) {
+    rows = applyHistory(rows, def.factors, rng);
+    derive();
   }
 
   return rows.map((values, index) => ({
@@ -694,6 +802,24 @@ export function isCorrect(def: TrialDesign, trial: Trial, response: string): boo
     return Math.abs(given - target) <= tolerance;
   }
 
+  if (rule.kind === 'near') {
+    const point = (v: unknown): [number, number] | null => {
+      if (Array.isArray(v) && v.length >= 2) return [Number(v[0]), Number(v[1])];
+      if (v && typeof v === 'object') return [Number((v as { x?: unknown }).x), Number((v as { y?: unknown }).y)];
+      if (typeof v === 'string' && v.includes(',')) { const [x, y] = v.split(','); return [Number(x), Number(y)]; }
+      return null;
+    };
+    const given = point(response);
+    const target = point(lookup(rule.factor, trial.values));
+    const within = Number(resolve(rule.within, trial.values));
+    if (!given || !target || !given.concat(target).every(Number.isFinite) || !Number.isFinite(within)) return false;
+    return Math.hypot(given[0] - target[0], given[1] - target[1]) <= within;
+  }
+
+  // A rule this code does not know scores nothing rather than throwing: a throw here ends
+  // the trial in the middle of an answer and the participant is left on a frozen screen.
+  // The validator names an unknown rule before anyone runs it.
+  if (rule.kind !== 'mapping' || !rule.expect || typeof rule.expect !== 'object') return null;
   const value = String(lookup(rule.factor, trial.values));
   const expected = rule.expect[value];
   // A list means several answers are right — a recognition button says "yes" and how sure

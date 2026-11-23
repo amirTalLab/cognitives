@@ -113,6 +113,24 @@ export function autopilotAnswer(design: TrialDesign, trial: Trial, step: Respons
       return 'test,check';
     case 'drawing':
       return 'data:image/png;base64,';
+    case 'location': {
+      const rule = design.trial.correct as { kind?: string; factor?: string };
+      if (rule?.kind === 'near' && rule.factor) {
+        const t = resolve(`{${rule.factor}}` as `{${string}}`, values) as unknown;
+        if (t && typeof t === 'object' && 'x' in (t as object)) return `${(t as { x: number }).x},${(t as { y: number }).y}`;
+        if (typeof t === 'string') return t;
+      }
+      return '0.5,0.5';
+    }
+    case 'ordered': {
+      const rule = design.trial.correct as { kind?: string; factor?: string };
+      if (rule?.kind === 'matchesFactor' && rule.factor) {
+        const t = resolve(`{${rule.factor}}` as `{${string}}`, values);
+        if (t !== undefined && t !== null) return String(t);
+      }
+      const n = Number(resolve(step.length, values) ?? 1) || 1;
+      return step.options.slice(0, n).map(o => String(o.value)).join(',');
+    }
     default:
       return 'none';
   }

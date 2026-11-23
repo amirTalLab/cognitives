@@ -36,6 +36,12 @@ const KIND_ALIASES: Record<string, { kind: string; requires?: string[] }> = {
   layers: { kind: 'overlay', requires: ['items'] },
   layered: { kind: 'overlay', requires: ['items'] },
   box: { kind: 'frame' },
+  beep: { kind: 'tone', requires: ['frequency'] },
+  pureTone: { kind: 'tone', requires: ['frequency'] },
+  audio: { kind: 'sound', requires: ['src'] },
+  soundFile: { kind: 'sound', requires: ['src'] },
+  grating: { kind: 'gabor', requires: ['orientation'] },
+  gaborPatch: { kind: 'gabor', requires: ['orientation'] },
 };
 
 /** Response kinds a model invents for "press one of these buttons". */

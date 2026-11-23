@@ -92,10 +92,21 @@ code, and cannot fail to show:
 
 `experiments/invisibleMotionLearning.json` is a worked example of all of them together.
 
+**Sound, adaptivity and trial history are built in as well** — `lib/experiment-runtime/paradigms.ts`
+has a complete worked example of each, every one validated and run by the test suite:
+
+- `tone` / `sound` displays (frequency, ear, volume) — oddball, pitch, dichotic listening.
+- `gabor` (orientation, contrast %) — orientation discrimination, contrast detection.
+- `spot` + the `location` answer + the `near` rule — spatial memory, localisation.
+- the `ordered` answer — Corsi blocks, span by touch.
+- factors set by the sequence: `previous` (task switching), `nBack`, `schedule` (reversal
+  learning), `weights` (probabilistic reward), `staircase` (thresholds, stop-signal delay).
+- `trial.tally` — a running points total (Iowa gambling).
+
 **Only what none of those cover gets a script.** Never hand a lecturer's experiment to
 `new-cognitive-experiment`. When a design needs something no display kind can draw —
-multiple object tracking, sound, a click on a location or a drag, or dependence on earlier
-trials (staircases, n-back, task switching) — give **that one phase** a `custom` display: a short script run in
+multiple object tracking, dragging, a puzzle with its own state, or mouse tracking — give
+**that one phase** a `custom` display: a short script run in
 a sandbox. Read `CustomDisplay` in `schema.ts` for the `exp` API and a worked example.
 
 - Everything else stays declarative: factors, fixation, the ordinary response buttons,

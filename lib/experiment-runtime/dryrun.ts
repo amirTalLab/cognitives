@@ -88,7 +88,11 @@ function checkTrial(design: TrialDesign, stage: string, trial: Trial, practice: 
   const values = trial.values;
 
   // Names that are filled in as the trial runs: answers, outcomes, and the run's own keys.
-  const later = new Set<string>(['answer', ...((design.trial.outcomes ?? []).map(o => o.name))]);
+  const later = new Set<string>([
+    'answer',
+    ...((design.trial.outcomes ?? []).map(o => o.name)),
+    ...(design.trial.tally?.name ? [design.trial.tally.name] : []),
+  ]);
   const pending = (ref: string) => {
     const head = ref.split('.')[0];
     return later.has(head) || INTERNAL.has(head);
@@ -244,6 +248,13 @@ function checkTrial(design: TrialDesign, stage: string, trial: Trial, practice: 
         add('error', `mapunreach:${where}:${key}`,
           `${where}: when "${rule.factor}" is "${key}" the right answer is ${list.map(v => `"${v}"`).join(' or ')}, but no button gives it.`);
       }
+    }
+  }
+  if (rule.kind === 'near' && !pending(rule.factor)) {
+    const target = lookup(rule.factor, values);
+    if (target === undefined || target === null || target === '') {
+      add('error', `near:${where}:${rule.factor}`,
+        `${where}: the tapped point is checked against "${rule.factor}", which is empty on some trials, e.g. ${describe(trial)}, so no tap could be right.`);
     }
   }
   if (rule.kind === 'textMatch' && !pending(rule.factor)) {
