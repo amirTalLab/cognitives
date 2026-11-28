@@ -32,13 +32,15 @@ async function start(page: Page, slug: string) {
 
 /** Opens the run-through for one definition inside a parent page and waits for its report. */
 async function runThrough(page: Page, slug: string): Promise<{ ok: boolean; problems: string[]; trials: number }> {
-  await page.goto(`/run/${slug}`);
+  // A plain page on the site's own origin hosts the frame, the way /create does. Emptying a
+  // React page instead does not last: React draws the page back and the frame goes with it.
+  await page.route('**/__host', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html><body></body></html>' }));
+  await page.goto('/__host');
   return page.evaluate(s => new Promise(resolve => {
     window.addEventListener('message', e => {
       const d = e.data as { type?: string; slug?: string };
       if (d?.type === 'cognitives-playthrough' && d.slug === s) resolve(e.data);
     });
-    document.body.innerHTML = '';
     const frame = document.createElement('iframe');
     frame.src = `/run/${s}?check=1`;
     frame.style.width = '420px';
@@ -71,7 +73,7 @@ test.describe('new paradigms', () => {
       seen.push(Number(await dots.getAttribute('data-coherence')));
       const direction = Number(await dots.getAttribute('data-direction'));
       // Always right: 0° is rightward.
-      const button = page.locator('main button', { hasText: direction === 0 ? /^(Right|ימין)$/ : /^(Left|שמאל)$/ });
+      const button = page.locator('main button', { hasText: direction === 0 ? /^(Right|ימין)/ : /^(Left|שמאל)/ });
       await button.click({ timeout: 10_000 });
     }
     // 2-down-1-up from 60 in steps of 6: two right answers per step down.
@@ -126,11 +128,16 @@ test.describe('new paradigms', () => {
     };
     await expect(page.locator('[data-response="ordered"]')).toBeVisible({ timeout: 15_000 });
     await tapAll(['top-left', 'center', 'bottom-right']);
+    // The first answer is in before the second trial is answered — otherwise the taps land on
+    // the first trial's buttons while they are still on screen.
+    await expect.poll(() => saved.length, { timeout: 15_000 }).toBe(1);
+    await expect(page.locator('[data-response="ordered"]')).toBeHidden({ timeout: 15_000 });
     await expect(page.locator('[data-response="ordered"]')).toBeVisible({ timeout: 15_000 });
     await tapAll(['center', 'top-left', 'bottom-right']);
     await expect(page.getByRole('heading', { name: /thank you|תודה/i })).toBeVisible({ timeout: 15_000 });
     await expect.poll(() => saved.join('\n'), { timeout: 10_000 }).toMatch(/"is_correct":\s*true/);
-    expect(saved.join('\n')).toMatch(/"is_correct":\s*false/);
+    // The last row is sent as the thank-you screen appears, so it may land a moment after it.
+    await expect.poll(() => saved.join('\n'), { timeout: 10_000 }).toMatch(/"is_correct":\s*false/);
   });
 
   test('a tap where the dot was is scored right', async ({ page }) => {

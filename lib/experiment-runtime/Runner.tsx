@@ -606,7 +606,7 @@ export function Runner({
     const self = !!phase.custom?.responds || !!phase.component;
     const timer = setTimeout(() => {
       const el = stageArea.current;
-      if (!self && el && !el.querySelector('button, input, textarea, select, canvas, [role="slider"]')) {
+      if (!self && el && !el.querySelector('button, input, textarea, select, canvas, [role="slider"], [role="button"], [data-response]')) {
         noteProblem(`${stage ? `Block "${stage}"` : 'The first block'}${practice ? ' (practice)' : ''}, phase "${phase.name}" `
           + 'waits for an answer but shows no way to give one — no button, no box to type in.');
       }
