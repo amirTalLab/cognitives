@@ -8,8 +8,13 @@ on:
 
 jobs:
   test:
-    timeout-minutes: 30
-    runs-on: ubuntu-latest
+    # 60, not 30: the suite is ~170 browser tests run one at a time against a dev server,
+    # which takes ~17 minutes on a fast laptop and longer on a hosted runner.
+    timeout-minutes: 60
+    # Pinned rather than ubuntu-latest: when ubuntu-latest moved to a newer release,
+    # `playwright install --with-deps` could no longer install Chromium's system packages
+    # there, and this job failed at that step on every push without running a single test.
+    runs-on: ubuntu-24.04
 
     steps:
       - uses: actions/checkout@v4
