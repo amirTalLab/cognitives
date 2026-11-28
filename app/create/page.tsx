@@ -207,6 +207,11 @@ export default function CreateProjectPage() {
   const playWaiters = useRef<(() => void)[]>([]);
   // One automatic repair at a time: both checks can report in the same moment.
   const repairing = useRef(false);
+  // Which round of checks is current. A check reports with the round it was started in, and
+  // a report from an earlier round is about a version that has already been replaced: acting
+  // on it sent a SECOND repair for a problem the first one had fixed — on a slow machine the
+  // old check could still report after the new version was in.
+  const checkRound = useRef(0);
   const [usage, setUsage] = useState<UsageEntry[]>([]);
   // Unfinished work found in localStorage on load. Offered, never applied automatically —
   // silently dropping someone into a stale half-finished state is its own kind of broken.
@@ -783,13 +788,15 @@ export default function CreateProjectPage() {
 
   /** A new version of the experiment: whatever was found about the last one no longer holds. */
   function resetSandboxCheck(next: ExperimentDefinition) {
+    checkRound.current += 1;
+    const round = checkRound.current;
     setSandboxErrors([]);
-    setSmokeNonce(n => n + 1);
+    setSmokeNonce(round);
     setSandboxCheck(hasCustom(next) ? 'checking' : 'none');
     // Every new version is taken from start to finish again.
     repairing.current = false;
     setPlayErrors([]);
-    setPlayNonce(n => n + 1);
+    setPlayNonce(round);
     setPlayCheck('checking');
     playState.current = 'checking';
   }
@@ -806,7 +813,8 @@ export default function CreateProjectPage() {
     }]);
   };
 
-  const onPlayResult = (result: PlaythroughResult) => {
+  const onPlayResult = (result: PlaythroughResult, round: number) => {
+    if (round !== checkRound.current) return; // about a version already replaced
     const state = result.ok ? 'ok' : 'failed';
     setPlayCheck(state);
     playState.current = state;
@@ -832,7 +840,8 @@ export default function CreateProjectPage() {
     }]);
   };
 
-  const onSmokeResult = (result: SmokeResult) => {
+  const onSmokeResult = (result: SmokeResult, round: number) => {
+    if (round !== checkRound.current) return; // about a version already replaced
     if (result.ok) { setSandboxCheck('ok'); return; }
     setSandboxCheck('failed');
     setSandboxErrors(result.errors);
@@ -1513,7 +1522,7 @@ export default function CreateProjectPage() {
             {/* Custom displays are run out of sight for a moment after every change; a broken
                 one is sent back for repair before the lecturer has to find it. */}
             {definition && sandboxCheck === 'checking' && (
-              <SandboxSmokeTest key={smokeNonce} definition={definition} onResult={onSmokeResult} />
+              <SandboxSmokeTest key={smokeNonce} definition={definition} onResult={r => onSmokeResult(r, smokeNonce)} />
             )}
             {definition && sandboxCheck !== 'none' && (
               <div className={`bg-gray-900 border rounded-2xl p-4 ${sandboxErrors.length ? 'border-amber-400/40' : 'border-gray-700'}`}>
@@ -1552,7 +1561,7 @@ export default function CreateProjectPage() {
                 block, a few trials each, answered as a participant would. A problem is sent
                 back for repair before the lecturer has to find it, and publishing waits. */}
             {definition && playCheck === 'checking' && (
-              <PlaythroughCheck key={playNonce} definition={definition} onResult={onPlayResult} />
+              <PlaythroughCheck key={playNonce} definition={definition} onResult={r => onPlayResult(r, playNonce)} />
             )}
             {definition && playCheck !== 'none' && (
               <div data-testid="playthrough-panel"
