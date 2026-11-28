@@ -9,6 +9,7 @@
 
 import { getSupabase } from '@/lib/supabase';
 import { describeWriteError, storedPassword } from '@/lib/protected-writes';
+import { dropDuplicateRows, trackedSave } from './save-status';
 import type { ResultRow } from './aggregate';
 import type { ExperimentDefinition } from './schema';
 
@@ -179,18 +180,22 @@ export async function saveTrial(args: SaveArgs): Promise<boolean> {
     row.definition_revision = args.definitionRevision;
   }
 
-  const { error } = await sb.from(TABLE).insert(row);
-  if (!error) return true;
+  // Tried again a few times when it fails, and counted while it is in flight, so the
+  // thank-you screen can say whether everything arrived (save-status.ts).
+  return trackedSave(async () => {
+    const { error } = await sb.from(TABLE).insert(row);
+    if (!error) return true;
 
-  // A database that has not run definition-revisions.sql has no such column. Losing a
-  // class's data over a column that only labels it would be the wrong trade, so the trial
-  // is saved without the label instead.
-  if ('definition_revision' in row && /definition_revision/i.test(error.message)) {
-    delete row.definition_revision;
-    const retry = await sb.from(TABLE).insert(row);
-    return !retry.error;
-  }
-  return false;
+    // A database that has not run definition-revisions.sql has no such column. Losing a
+    // class's data over a column that only labels it would be the wrong trade, so the trial
+    // is saved without the label instead — and every retry after this one goes without it.
+    if ('definition_revision' in row && /definition_revision/i.test(error.message)) {
+      delete row.definition_revision;
+      const retry = await sb.from(TABLE).insert(row);
+      return !retry.error;
+    }
+    return false;
+  });
 }
 
 /**
@@ -276,5 +281,6 @@ export async function fetchRows(slug: string): Promise<ResultRow[]> {
     from += 1000;
   }
 
-  return rows;
+  // A trial retried after a lost reply can be in the table twice; it counts once.
+  return dropDuplicateRows(rows as unknown as Record<string, unknown>[]) as unknown as ResultRow[];
 }

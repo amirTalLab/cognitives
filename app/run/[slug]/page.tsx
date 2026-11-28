@@ -6,7 +6,7 @@
 // four stages, driven by data. Adding an experiment adds a definition, not a route — which
 // is what makes the whole approach scale to many lecturers without a deploy each time.
 
-import { use, useEffect, useMemo, useRef, useState, FormEvent } from 'react';
+import { use, useEffect, useMemo, useRef, useState, useSyncExternalStore, FormEvent } from 'react';
 import { motion } from 'framer-motion';
 import { FlaskConical, Check } from 'lucide-react';
 import { ExperimentDefinition } from '@/lib/experiment-runtime/schema';
@@ -18,6 +18,7 @@ import { previousAssignment } from '@/lib/experiment-runtime/store';
 import { DisplayView } from '@/lib/experiment-runtime/DisplayView';
 import { RunGuard } from '@/lib/experiment-runtime/RunGuard';
 import { PLAYTHROUGH_REPORT, checkSummary, isCheckRun, noteProblem } from '@/lib/experiment-runtime/playthrough';
+import { getSaveStatus, getServerSaveStatus, subscribeSaveStatus } from '@/lib/experiment-runtime/save-status';
 
 // 'main' is the definition's own design — the first block. 'stageIntro' and 'stageRun'
 // walk whatever `stages` lists after it: DRM's recall, serial order's distractor, SRT's
@@ -418,6 +419,7 @@ export default function RunPage({ params }: { params: Promise<{ slug: string }> 
         <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="text-center">
           <Check className="w-16 h-16 text-purple-400 mx-auto mb-6" />
           <h1 className="text-4xl font-bold text-gray-100" dir={rtl ? 'rtl' : 'ltr'}>{title}</h1>
+          <SaveNotice rtl={rtl} />
         </motion.div>
       </main>
     );
@@ -451,6 +453,7 @@ export default function RunPage({ params }: { params: Promise<{ slug: string }> 
         </div>
 
         <p className="text-xs text-gray-600">{rows.length} {rtl ? 'ניסיונות' : 'trials'}</p>
+        <SaveNotice rtl={rtl} />
 
         {/* No way onward from here. The homepage is behind the site password, so a button to
             it offers a student a door they cannot open — and there is nothing for them to do
@@ -459,6 +462,35 @@ export default function RunPage({ params }: { params: Promise<{ slug: string }> 
       </motion.div>
     </main>
   );
+}
+
+/**
+ * Whether this participant's answers have all reached the database.
+ *
+ * Nothing while everything has arrived — the ordinary case, and the screen stays as it was.
+ * While writes are still being tried again, a line asking the student to keep the page open;
+ * if some never arrived, a line asking them to tell the lecturer, so a gap in the class's
+ * data has a name attached instead of being discovered later.
+ */
+function SaveNotice({ rtl }: { rtl: boolean }) {
+  const { pending, failed } = useSyncExternalStore(subscribeSaveStatus, getSaveStatus, getServerSaveStatus);
+  if (pending > 0) {
+    return (
+      <p data-testid="save-notice" data-state="saving" className="mt-4 text-sm text-gray-400" dir={rtl ? 'rtl' : 'ltr'}>
+        {rtl ? 'שומרים את התשובות שלך… נא לא לסגור את הדף.' : 'Saving your answers… please keep this page open.'}
+      </p>
+    );
+  }
+  if (failed > 0) {
+    return (
+      <p data-testid="save-notice" data-state="failed" className="mt-4 text-sm text-amber-300" dir={rtl ? 'rtl' : 'ltr'}>
+        {rtl
+          ? `${failed} תשובות לא נשמרו — כנראה בעיית אינטרנט. נא לספר למרצה.`
+          : `${failed} answer${failed > 1 ? 's were' : ' was'} not saved — probably the internet connection. Please tell your lecturer.`}
+      </p>
+    );
+  }
+  return null;
 }
 
 /**
