@@ -95,8 +95,8 @@ per studied item.
 >
 > **Update — withheld responses.** `timeoutMs` on a response phase, with `trial.earlyFrom`
 > for too-early presses and `trial.feedback` for per-outcome messages. Built to port Posner
-> cueing, whose catch trials need them. Go/No-Go is buildable; stop-signal still needs an
-> adaptive stop-signal delay.
+> cueing, whose catch trials need them. Go/No-Go is buildable; stop-signal is too, since
+> staircases with `when` and held sequences (see the stop-signal row below).
 >
 > **Update — block structure.** Built to port DRM, which is five repeats of
 > study → filled delay → free recall, followed by one recognition test. An experiment may
@@ -168,7 +168,7 @@ per studied item.
 | Go/No-Go | withheld response, built for Posner cueing |
 | Implicit association test | its blocks are the mapping switches |
 
-### ✅ Closed by sequence factors, staircases, sound and new answers — 9
+### ✅ Closed by sequence factors, staircases, sound and new answers — 10
 
 Every one of these was a gap; each now has a worked example in
 `lib/experiment-runtime/paradigms.ts` that validates, dry-runs and is taken through the
@@ -185,14 +185,13 @@ automatic run-through by the browser suite.
 | Dichotic listening, oddball | `tone` / `sound` with `ear` — `AUDITORY_ODDBALL` |
 | Attentional blink | `sequence` display (RSVP), streams in a pool, `textMatch` |
 | Change blindness | `sequence` with `repeat` (flicker paradigm) |
+| Stop-signal | `sequence` with `hold` (the signal comes up mid-answer) + a `staircase` with `when` (the delay moves after stop trials only) — `STOP_SIGNAL` |
 
 Also new beside them: Gabor patches (`gabor` — `GABOR_ORIENTATION`), spatial memory and
 localisation (`spot` + `location` answer + `near` — `SPATIAL_MEMORY`), and random-dot
 kinematograms (`dots` — `experiments/invisibleMotionLearning.json`).
 
-**Still open — 1.** Stop-signal: the stop-signal delay can be a `staircase`, but a go press
-made before the delay has passed would count as too early. It needs the response to stay
-open across the delay on go trials, which the phase model does not yet say.
+**Still open — 0.** Stop-signal was the last; it is in the table above.
 
 ### ◐ Buildable as a declared simplification — 4
 
@@ -222,12 +221,12 @@ decides whether the simplification is acceptable.
 
 | | Count | Share |
 |---|---|---|
-| Buildable now | 40 | 82% |
-| + declared simplifications | 44 | 90% |
-| Still open (stop-signal) | 1 | 2% |
+| Buildable now | 41 | 84% |
+| + declared simplifications | 45 | 92% |
+| Still open | 0 | 0% |
 | Out of scope (or a custom display) | 4 | 8% |
 
-**82% with the model as it stands, 90% with the declared simplifications.** The four left
+**84% with the model as it stands, 92% with the declared simplifications.** The four left
 are not blocked by the schema any more so much as by their stimuli: video, synchronised
 audio-video, a puzzle with its own state, continuous mouse tracking. The last two can be a
 custom display; the first two need video files and a video display.

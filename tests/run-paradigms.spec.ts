@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { PARADIGM_EXAMPLES, MOTION_THRESHOLD, AUDITORY_ODDBALL, GABOR_ORIENTATION, CORSI, SPATIAL_MEMORY } from '../lib/experiment-runtime/paradigms';
+import { PARADIGM_EXAMPLES, MOTION_THRESHOLD, AUDITORY_ODDBALL, GABOR_ORIENTATION, CORSI, SPATIAL_MEMORY, STOP_SIGNAL } from '../lib/experiment-runtime/paradigms';
 
 // The paradigms opened by sequence factors, staircases, tallies, sound, Gabor patches and
 // the location and ordered answers — in a real browser.
@@ -158,6 +158,46 @@ test.describe('new paradigms', () => {
     await page.mouse.click(box.x + box.width * 0.22, box.y + box.height * 0.78);
     await expect(page.getByRole('heading', { name: /thank you|תודה/i })).toBeVisible({ timeout: 15_000 });
     await expect.poll(() => saved.join('\n'), { timeout: 10_000 }).toMatch(/"is_correct":\s*true/);
+  });
+
+  test('the stop signal comes up while the answer is open, and the delay follows the stops', async ({ page }) => {
+    test.setTimeout(90_000);
+    // Stop trials only, so every trial shows the signal.
+    const def = {
+      ...STOP_SIGNAL, practice: undefined, repetitions: 2,
+      factors: STOP_SIGNAL.factors.map(f => (f.name === 'type' ? { ...f, levels: ['stop'] } : f)),
+    } as unknown as Def;
+    const saved: { trial_index: number; is_correct: boolean; response: string; payload: { ssd: number } }[] = [];
+    await seed(page, [def]);
+    await page.route('**/rest/v1/**', async route => {
+      if (route.request().method() !== 'GET') saved.push(JSON.parse(route.request().postData() ?? '{}'));
+      return route.fulfill({ status: 201, contentType: 'application/json', body: '[]' });
+    });
+    await start(page, def.slug);
+
+    /** Waits for the red arrow, and says whether the answer buttons were still there with it. */
+    const signal = async () => {
+      await page.waitForFunction(() => [...document.querySelectorAll('main *')].some(el => {
+        const cs = getComputedStyle(el);
+        return cs.color === 'rgb(239, 68, 68)' && cs.visibility === 'visible' && /[←→]/.test(el.textContent ?? '');
+      }), null, { timeout: 10_000 });
+      return page.locator('main button', { hasText: /^(Left|שמאל)/ }).isVisible();
+    };
+
+    expect(await signal(), 'the buttons stay while the signal is up').toBe(true); // trial 1: withhold
+    await expect.poll(() => saved.length, { timeout: 5000 }).toBe(1);
+    expect(await signal()).toBe(true);                                            // trial 2: withhold
+    await expect.poll(() => saved.length, { timeout: 5000 }).toBe(2);
+    await signal();                                                               // trial 3: press anyway
+    await page.locator('main button', { hasText: /^(Left|שמאל)/ }).click();
+    await expect.poll(() => saved.length, { timeout: 5000 }).toBe(3);
+    await signal();                                                               // trial 4: withhold
+    await expect.poll(() => saved.length, { timeout: 5000 }).toBe(4);
+
+    const rows = [...saved].sort((a, b) => a.trial_index - b.trial_index);
+    expect(rows.map(r => r.payload.ssd), 'longer after each stop, shorter after the failed one').toEqual([250, 300, 350, 300]);
+    expect(rows.map(r => r.is_correct)).toEqual([true, true, false, true]);
+    expect(rows[0].response).toBe('none');
   });
 });
 

@@ -348,7 +348,70 @@ export const SPATIAL_MEMORY: ExperimentDefinition = {
 };
 
 /** Every example, for the tests. */
+/**
+ * The stop-signal task (Logan & Cowan; Verbruggen's consensus guide): press the arrow's
+ * direction as fast as possible — but on a quarter of trials the arrow turns red after a
+ * delay, and then press nothing. The delay is a staircase that moves on stop trials only, so
+ * each participant ends up stopping about half the time; the delay they settle at, with
+ * their go reaction time, gives the stop-signal reaction time.
+ *
+ * The answer stays open across the delay: the response phase shows a held sequence (the
+ * arrow, then the red arrow) on stop trials, so a press before or after the arrow turns red is
+ * one press in one phase. Withholding is "none", the answer a phase that runs out gives.
+ */
+export const STOP_SIGNAL: ExperimentDefinition = {
+  version: 1,
+  slug: 'exampleStopSignal',
+  title: 'Stop-Signal Task',
+  titleHe: 'משימת אות עצירה',
+  category: 'ATTENTION',
+  instructions: {
+    en: 'Press the direction the arrow points, as fast as you can. If the arrow turns RED, try not to press at all. Do not wait for it — it only happens sometimes.',
+    he: 'לחצו על הכיוון שאליו מצביע החץ, מהר ככל האפשר. אם החץ הופך לאדום, נסו לא ללחוץ בכלל. אל תחכו לזה — זה קורה רק לפעמים.',
+  },
+  factors: [
+    { name: 'type', levels: ['go', 'go', 'go', 'stop'] },
+    { name: 'direction', levels: ['left', 'right'] },
+    { name: 'arrow', derivedFrom: ['direction'], mapping: { left: '←', right: '→' } },
+    { name: 'answer', derivedFrom: ['type', 'direction'], mapping: { 'go|left': 'left', 'go|right': 'right', 'stop|left': 'none', 'stop|right': 'none' } },
+    { name: 'ssd', staircase: { start: 250, step: 50, min: 50, max: 900, down: 1, up: 1, harder: 'higher', when: { factor: 'type', is: 'stop' } } },
+  ],
+  repetitions: 6,
+  practice: { count: 8, feedback: true, record: false },
+  trial: {
+    phases: [
+      { name: 'fix', display: { kind: 'fixation' }, durationMs: 500 },
+      {
+        name: 'go',
+        display: {
+          kind: 'switch', by: 'type',
+          cases: {
+            go: { kind: 'text', text: '{arrow}', size: 96 },
+            stop: {
+              kind: 'sequence', itemMs: '{ssd}', hold: true,
+              items: [{ kind: 'text', text: '{arrow}', size: 96 }, { kind: 'text', text: '{arrow}', size: 96, color: '#ef4444' }],
+            },
+          },
+        },
+        awaitsResponse: true,
+        startsClock: true,
+        timeoutMs: 1000,
+      },
+    ],
+    response: { kind: 'choice', options: LR },
+    correct: { kind: 'matchesFactor', factor: 'answer' },
+    itiMs: 500,
+  },
+  store: ['type', 'direction', 'ssd'],
+  dashboard: {
+    charts: [
+      { kind: 'bar', title: 'Stopped on stop trials, pressed right on go trials', groupBy: 'type', measure: 'accuracy' },
+      { kind: 'bar', title: 'Reaction time: go trials vs failed stops', groupBy: 'type', measure: 'meanRt' },
+    ],
+  },
+};
+
 export const PARADIGM_EXAMPLES: ExperimentDefinition[] = [
   TASK_SWITCHING, N_BACK, REVERSAL_LEARNING, IOWA_GAMBLING, MOTION_THRESHOLD,
-  CORSI, AUDITORY_ODDBALL, GABOR_ORIENTATION, SPATIAL_MEMORY,
+  CORSI, AUDITORY_ODDBALL, GABOR_ORIENTATION, SPATIAL_MEMORY, STOP_SIGNAL,
 ];

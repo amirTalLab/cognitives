@@ -16,7 +16,7 @@ import { motion } from 'framer-motion';
 import type { ExperimentDefinition, ResponseSpec, ResponseStep, TrialDesign } from './schema';
 import {
   buildTrials, EARLY_RESPONSE, expandRecall, feedbackMessage, isCorrect, NO_RESPONSE, payloadOf,
-  lookup, phaseDuration, REPORTED_CORRECT_KEY, resolve, SHOWN, Trial,
+  lookup, phaseDuration, REPORTED_CORRECT_KEY, resolve, SHOWN, stepStaircase, Trial,
 } from './trials';
 import { DisplayView, SEED_KEY, ASSET_BASE_KEY, LANGUAGE_KEY, positionedPlace, squareSide } from './DisplayView';
 import { PHASE_COMPONENT_MAP } from './components';
@@ -324,25 +324,13 @@ export function Runner({
     settled.current = true;
     setRetryHint(null);
 
-    // The staircase rule: `down` right answers in a row make it one step harder, `up` wrong
-    // answers one step easier. An answer that is neither (no correct answer exists) leaves it.
+    // The staircase rule (trials.ts): `down` right answers in a row make it one step harder,
+    // `up` wrong answers one step easier — on the trials its `when` covers, if it has one.
     for (const fac of design.factors) {
       const rule = fac.staircase;
       const st = stairs.current[fac.name];
-      if (!rule || !st || correct === null) continue;
-      const harder = rule.harder === 'higher' ? 1 : -1;
-      const clamp = (v: number) => Math.min(rule.max ?? Infinity, Math.max(rule.min ?? -Infinity, v));
-      // Rounded to the step's own precision, so 0.1 + 0.2 does not drift into 0.30000000000000004.
-      const tidy = (v: number) => Number(v.toFixed(6));
-      if (correct) {
-        st.right += 1;
-        st.wrong = 0;
-        if (st.right >= (rule.down ?? 2)) { st.level = tidy(clamp(st.level + harder * rule.step)); st.right = 0; }
-      } else {
-        st.wrong += 1;
-        st.right = 0;
-        if (st.wrong >= (rule.up ?? 1)) { st.level = tidy(clamp(st.level - harder * rule.step)); st.wrong = 0; }
-      }
+      if (!rule || !st) continue;
+      stairs.current[fac.name] = stepStaircase(rule, st, correct, trial.values);
     }
     const wasTimedOut = !early && timedOut.current;
 

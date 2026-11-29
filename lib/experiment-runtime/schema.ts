@@ -160,8 +160,18 @@ export interface Factor {
    * span tasks. Bind displays and durations to it like any factor — `"coherence":
    * "{coherence}"`, `"durationMs": "{ssd}"` — and store it: the stored level on the last
    * trials IS the threshold. Practice and each block start again from `start`.
+   *
+   * `when` makes it move only on some trials: `{ "factor": "type", "is": "stop" }` changes the
+   * level only after stop trials, and leaves it alone on go trials. That is the stop-signal
+   * delay: `{ "name": "ssd", "staircase": { "start": 250, "step": 50, "min": 50, "max": 900,
+   * "down": 1, "up": 1, "harder": "higher", "when": { "factor": "type", "is": "stop" } } }` —
+   * a successful stop (withholding was right) makes the next delay 50ms longer, a failed one
+   * 50ms shorter, converging on stopping half the time.
    */
-  staircase?: { start: number; step: number; min?: number; max?: number; down?: number; up?: number; harder?: 'lower' | 'higher' };
+  staircase?: {
+    start: number; step: number; min?: number; max?: number; down?: number; up?: number; harder?: 'lower' | 'higher';
+    when?: { factor: string; is: string | number | boolean };
+  };
 }
 
 // ─── Displays ─────────────────────────────────────────────────────────────────
@@ -389,6 +399,12 @@ export type Display =
    * The list form is what makes a stream VARY per trial: put the streams in a pool, one
    * pool item per trial, each with its letters and its answer, and score with `textMatch`
    * against the answer field — the whole design stays visible and checkable.
+   *
+   * `hold: true` keeps the LAST item on screen until the phase ends instead of clearing it —
+   * a display that CHANGES partway through a phase while the response stays open. The
+   * stop-signal task is the case: in the response phase, `items: [arrow, stack(arrow, stop
+   * signal)]` with `itemMs: "{ssd}"` and `hold: true` shows the arrow, then adds the stop
+   * signal after the delay, and a press at any point is still a press in the same phase.
    */
   | {
       kind: 'sequence';
@@ -399,6 +415,7 @@ export type Display =
       itemMs: Bound<number>;
       gapMs?: Bound<number>;
       repeat?: boolean;
+      hold?: boolean;
     }
   /**
    * Something that GLIDES (and optionally spins) across the screen during the phase.

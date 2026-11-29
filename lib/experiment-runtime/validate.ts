@@ -790,8 +790,10 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
         }
       }
       // A missing key yields undefined at run time, which would render as a blank stimulus.
+      // Distinct levels: a level listed twice ("go","go","go","stop") weights how often it
+      // comes up, and is still one key in the mapping.
       const expected = factor.derivedFrom
-        .map(name => def.factors.find(f => f.name === name)?.levels?.length ?? 0)
+        .map(name => new Set((def.factors.find(f => f.name === name)?.levels ?? []).map(String)).size)
         .reduce((a, b) => a * b, 1);
       const given = Object.keys(factor.mapping ?? {}).length;
       if (expected > 0 && given < expected) {
@@ -1532,6 +1534,17 @@ function sequenceFactorIssues(factors: Factor[], where: string): ValidationIssue
         }
         if (st.harder !== undefined && st.harder !== 'lower' && st.harder !== 'higher') {
           err(`${at}'s staircase "harder" must be "lower" or "higher".`);
+        }
+        if (st.when !== undefined) {
+          const w = st.when as { factor?: unknown; is?: unknown } | null;
+          const source = w && typeof w.factor === 'string' ? byName.get(w.factor) : undefined;
+          if (!w || typeof w !== 'object' || typeof w.factor !== 'string' || w.is === undefined) {
+            err(`${at}'s staircase "when" needs a "factor" and the value "is" it moves on, e.g. {"factor":"type","is":"stop"}.`);
+          } else if (!source) {
+            err(`${at}'s staircase moves only when "${w.factor}" is "${String(w.is)}", but there is no factor "${w.factor}".`);
+          } else if (source.levels && !source.levels.some(l => String(l) === String(w.is))) {
+            err(`${at}'s staircase moves only when "${w.factor}" is "${String(w.is)}", which is not one of its levels — it would never move.`);
+          }
         }
       }
     }

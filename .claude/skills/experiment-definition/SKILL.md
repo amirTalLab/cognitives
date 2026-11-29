@@ -100,7 +100,7 @@ has a complete worked example of each, every one validated and run by the test s
 - `spot` + the `location` answer + the `near` rule — spatial memory, localisation.
 - the `ordered` answer — Corsi blocks, span by touch.
 - factors set by the sequence: `previous` (task switching), `nBack`, `schedule` (reversal
-  learning), `weights` (probabilistic reward), `staircase` (thresholds, stop-signal delay).
+  learning), `weights` (probabilistic reward), `staircase` (thresholds; the stop-signal delay, with `when` so it moves after stop trials only). A display that changes partway through a response phase — the stop signal — is a `sequence` with `hold: true` (see `STOP_SIGNAL` in lib/experiment-runtime/paradigms.ts).
 - `trial.tally` — a running points total (Iowa gambling).
 
 **Only what none of those cover gets a script.** Never hand a lecturer's experiment to

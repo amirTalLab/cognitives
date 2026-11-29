@@ -837,3 +837,37 @@ export function payloadOf(def: TrialDesign, trial: Trial): Record<string, unknow
   }
   return out;
 }
+
+/** Where an adaptive staircase is: its level, and the run of right or wrong answers so far. */
+export interface StairState { level: number; right: number; wrong: number }
+
+/**
+ * Moves a staircase after one trial. `down` right answers in a row make it one step harder,
+ * `up` wrong answers one step easier, clamped to its range. An answer that is neither (no
+ * correct answer exists) leaves it, and so does a trial its `when` does not cover — the
+ * stop-signal delay moves after stop trials only. Returns the new state; the old is untouched.
+ */
+export function stepStaircase(
+  rule: NonNullable<Factor['staircase']>,
+  state: StairState,
+  correct: boolean | null,
+  values: Record<string, unknown>,
+): StairState {
+  if (correct === null) return state;
+  if (rule.when && String(values[rule.when.factor]) !== String(rule.when.is)) return state;
+  const harder = rule.harder === 'higher' ? 1 : -1;
+  const clamp = (v: number) => Math.min(rule.max ?? Infinity, Math.max(rule.min ?? -Infinity, v));
+  // Rounded to the step's own precision, so 0.1 + 0.2 does not drift into 0.30000000000000004.
+  const tidy = (v: number) => Number(v.toFixed(6));
+  const next = { ...state };
+  if (correct) {
+    next.right += 1;
+    next.wrong = 0;
+    if (next.right >= (rule.down ?? 2)) { next.level = tidy(clamp(next.level + harder * rule.step)); next.right = 0; }
+  } else {
+    next.wrong += 1;
+    next.right = 0;
+    if (next.wrong >= (rule.up ?? 1)) { next.level = tidy(clamp(next.level - harder * rule.step)); next.wrong = 0; }
+  }
+  return next;
+}

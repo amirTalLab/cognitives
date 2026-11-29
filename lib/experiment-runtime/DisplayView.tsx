@@ -430,7 +430,7 @@ function SequenceView({ node, values }: { node: Extract<Display, { kind: 'sequen
   const shown = useRef(-2);
 
   useFrames(elapsed => {
-    const i = sequenceIndex(elapsed, setup.entries.length, setup.itemMs, setup.gapMs, !!node.repeat);
+    const i = sequenceIndex(elapsed, setup.entries.length, setup.itemMs, setup.gapMs, !!node.repeat, !!node.hold);
     if (i === shown.current) return;
     shown.current = i;
     // Straight onto the elements rather than through React state: every item is already
@@ -445,7 +445,7 @@ function SequenceView({ node, values }: { node: Extract<Display, { kind: 'sequen
       {setup.entries.map((entry, k) => (
         <div key={k} ref={el => { layers.current[k] = el; }}
           style={{ gridArea: '1 / 1', width: '100%', display: 'flex', justifyContent: 'center',
-            visibility: k === sequenceIndex(0, setup.entries.length, setup.itemMs, setup.gapMs, !!node.repeat) ? 'visible' : 'hidden' }}>
+            visibility: k === sequenceIndex(0, setup.entries.length, setup.itemMs, setup.gapMs, !!node.repeat, !!node.hold) ? 'visible' : 'hidden' }}>
           <DisplayView node={entry.node} values={entry.values} />
         </div>
       ))}

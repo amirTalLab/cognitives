@@ -156,10 +156,12 @@ export function dotField(p: DotParams, random: () => number): DotField {
  * Computed from the elapsed time every frame rather than counted frame by frame, so a frame
  * the browser drops does not push every later item late.
  */
-export function sequenceIndex(elapsed: number, count: number, itemMs: number, gapMs: number, repeat: boolean): number {
+export function sequenceIndex(elapsed: number, count: number, itemMs: number, gapMs: number, repeat: boolean, hold = false): number {
   if (count <= 0 || !(itemMs > 0)) return -1;
   const period = itemMs + Math.max(0, gapMs);
   let slot = Math.floor(Math.max(0, elapsed) / period);
+  // Held: the last item, once reached, stays until the phase ends — no gap, no clearing.
+  if (hold && !repeat && slot >= count - 1) return count - 1;
   if (slot >= count) {
     if (!repeat) return -1;
     slot %= count;
