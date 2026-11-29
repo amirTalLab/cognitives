@@ -1531,7 +1531,9 @@ test.describe('Visual search, the ported experiment', () => {
         angle: /rotate\(([-\d.]+)deg\)/.exec(el.style.transform)?.[1] ?? '0',
       })).filter(x => x.text === 'T' || x.text === 'L'));
 
-      if (found.length >= 6) {
+      // Crowded AND holding both letters: a target-absent display can be all one letter, and
+      // taking the first crowded one made this fail at random on those.
+      if (found.length >= 6 && new Set(found.map(f => f.text)).size === 2) {
         seen = {
           letters: new Set(found.map(f => f.text)),
           colours: new Set(found.map(f => f.colour).filter(Boolean)),

@@ -93,7 +93,13 @@ test.describe('new paradigms', () => {
 
   test('a Gabor patch has stripes on mid-grey', async ({ page }) => {
     test.setTimeout(60_000);
-    const def = { ...GABOR_ORIENTATION, practice: undefined } as unknown as Def;
+    // The patch is up for 200ms in the real design — on a slow run it was gone before the
+    // test looked. Held for 2s here; what is drawn is the same.
+    const trial = GABOR_ORIENTATION.trial as unknown as { phases: { name: string; durationMs?: unknown }[] };
+    const def = {
+      ...GABOR_ORIENTATION, practice: undefined,
+      trial: { ...trial, phases: trial.phases.map(p => (p.name === 'patch' ? { ...p, durationMs: 2000 } : p)) },
+    } as unknown as Def;
     await seed(page, [def]);
     await start(page, def.slug);
     const patch = page.locator('[data-display="gabor"]');
