@@ -73,6 +73,10 @@ async function playThrough(page: Page, deadlineMs = 90_000): Promise<number> {
  * dev-only flake rather than papering over a real fault.
  */
 async function open(page: Page, path: string) {
+  // The lock check runs on the server against the real database, where a lecturer may have
+  // locked an experiment for their class. These tests are about the runtime, not the lock,
+  // so they go in as the admin does (the lock has its own tests).
+  await page.context().addCookies([{ name: 'cognitives_admin', value: '1', url: 'http://localhost' }]);
   for (let attempt = 0; attempt < 3; attempt++) {
     await page.goto(path);
     const notFound = await page.getByRole('heading', { name: '404' })
