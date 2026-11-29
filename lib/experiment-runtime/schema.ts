@@ -1177,9 +1177,11 @@ export interface AssetManifest {
  * trials only" once and each axis then name its own condition.
  */
 export interface AxisSpec {
-  measure: 'accuracy' | 'meanRt' | 'proportion' | 'count';
+  measure: 'accuracy' | 'meanRt' | 'proportion' | 'count' | 'mean';
   /** Required by `measure: 'proportion'` — which response value to count. */
   ofResponse?: string | string[];
+  /** Required by `measure: 'mean'` — the stored number to average. */
+  of?: string;
   /** Only rows whose stored fields match, as on a chart. */
   filter?: Record<string, string | number | boolean | (string | number | boolean)[]>;
   /** Only correctly answered trials, for this axis. */
@@ -1205,10 +1207,15 @@ export interface ChartSpec {
    *  - meanRt     mean reaction time in ms
    *  - proportion percentage giving the response named in `ofResponse`
    *  - count      number of trials
+   *  - mean       the average of a stored NUMBER named in `of`: an estimate typed as the
+   *               answer (`"of": "response"`), a rating, points won, a staircase level, a
+   *               count, a mouse path's deviation. Rows where it is not a number are left out.
    */
-  measure: 'accuracy' | 'meanRt' | 'proportion' | 'count';
+  measure: 'accuracy' | 'meanRt' | 'proportion' | 'count' | 'mean';
   /** Required by `measure: 'proportion'` — which response value to count. */
   ofResponse?: string | string[];
+  /** Required by `measure: 'mean'` — the stored number to average, or "response" for a typed number. */
+  of?: string;
   /** Split into series by a second factor. */
   seriesBy?: string;
   /** A reference line, e.g. 50 for chance on a 2AFC task. */

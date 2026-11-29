@@ -689,6 +689,13 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
     const at = `Chart ${label(i, c.title)}`;
     if (!isStr(c.groupBy)) bad(`${at}'s "groupBy"`, 'a factor name');
     if (!isStr(c.measure)) bad(`${at}'s "measure"`, 'a measure name');
+    // An unknown measure is drawn as accuracy, which looks like a result rather than a typo.
+    else if (!['accuracy', 'meanRt', 'proportion', 'count', 'mean'].includes(c.measure)) {
+      bad(`${at}'s "measure"`, 'one of accuracy, meanRt, proportion, count or mean');
+    }
+    if (c.measure === 'mean' && !isStr((c as { of?: unknown }).of)) {
+      bad(`${at}`, 'an "of" naming the stored number to average — "response" for a typed number');
+    }
     // A kind the renderer does not know falls through to a bar chart, which looks like a
     // design choice rather than a typo. Named here so it reads as the mistake it is.
     if (c.kind !== undefined
@@ -725,6 +732,9 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
           // A list is as good as a single value: several responses may count as one answer.
           const named = isStr(a.ofResponse)
             || (Array.isArray(a.ofResponse) && a.ofResponse.length > 0 && a.ofResponse.every(isStr));
+          if (a.measure === 'mean' && !isStr(a.of)) {
+            bad(`${at}'s "axes.${side}"`, 'an "of" naming the stored number to average');
+          }
           if (a.measure === 'proportion' && !named) {
             bad(`${at}'s "axes.${side}"`, 'an "ofResponse" — a proportion has to be of some response');
           }
@@ -1362,6 +1372,9 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
   for (const chart of def.dashboard.charts) {
     if (!readable(chart.groupBy)) {
       warn(`Chart "${chart.title}" groups by "${chart.groupBy}", which is not in the stored fields.`);
+    }
+    if (chart.measure === 'mean' && typeof chart.of === 'string' && !readable(chart.of)) {
+      warn(`Chart "${chart.title}" averages "${chart.of}", which is not in the stored fields, so it would show nothing.`);
     }
     // A filter or difference over a field no row has matches nothing, so the chart is empty.
     for (const field of Object.keys(chart.filter ?? {})) {

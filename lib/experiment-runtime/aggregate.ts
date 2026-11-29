@@ -325,6 +325,17 @@ function measureOf(chart: ChartSpec, rows: ResultRow[]): number {
     }
     case 'count':
       return rows.length;
+    case 'mean': {
+      // A stored number, read the way rows are flattened: payload keys have "_" for ".".
+      const key = String(chart.of ?? 'response');
+      const flat = key.replace(/\./g, '_');
+      const nums = rows
+        .map(r => (r[flat] ?? r[key]) as unknown)
+        .filter(v => v !== null && v !== '' && v !== undefined)
+        .map(Number)
+        .filter(Number.isFinite);
+      return nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : 0;
+    }
     case 'accuracy':
     default: {
       const scored = rows.filter(r => r.is_correct !== null);
@@ -682,7 +693,7 @@ export function aggregateXY(chart: ChartSpec, allRows: ResultRow[]): XYPoint[] {
     if (axis.measure === 'meanRt' && !narrowed.some(r => typeof r.reaction_time_ms === 'number')) {
       return undefined;
     }
-    return measureOf({ ...chart, measure: axis.measure, ofResponse: axis.ofResponse }, narrowed);
+    return measureOf({ ...chart, measure: axis.measure, ofResponse: axis.ofResponse, of: axis.of }, narrowed);
   };
 
   const points: XYPoint[] = [];
@@ -719,6 +730,7 @@ export function measureLabel(chart: ChartSpec, def: ExperimentDefinition): strin
   if (chart.yLabel) return chart.yLabel;
   if (chart.measure === 'meanRt') return 'RT (ms)';
   if (chart.measure === 'count') return 'Trials';
+  if (chart.measure === 'mean') return `Mean ${chart.of ?? 'response'}`;
   if (chart.measure === 'proportion') {
     const wanted = Array.isArray(chart.ofResponse) ? chart.ofResponse : [chart.ofResponse];
     return `Chose "${wanted.join('" or "')}" (%)`;
