@@ -111,6 +111,8 @@ export function autopilotAnswer(design: TrialDesign, trial: Trial, step: Respons
     }
     case 'wordList':
       return 'test,check';
+    case 'reading':
+      return 'read';
     case 'towers':
       // A puzzle is the participant's to solve; the robot only moves past it.
       return 'unsolved';

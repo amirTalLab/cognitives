@@ -29,6 +29,7 @@ import {
 import { saveTrial } from './store';
 import { trackMeasures, type PointerSample } from './mouse';
 import { TowersInput, type AnswerExtra } from './TowersInput';
+import { ReadingInput } from './ReadingInput';
 
 /** One completed trial, ready to be stored. */
 export interface TrialRow {
@@ -964,6 +965,10 @@ function ResponseView({ step, values, rtl, onAnswer, highlight, deadlineMs }: {
 
   if (step.kind === 'towers') {
     return <TowersInput step={step} values={values} rtl={rtl} onAnswer={onAnswer} />;
+  }
+
+  if (step.kind === 'reading') {
+    return <ReadingInput step={step} values={values} rtl={rtl} onAnswer={onAnswer} />;
   }
 
   if (step.kind === 'multiSelect') {

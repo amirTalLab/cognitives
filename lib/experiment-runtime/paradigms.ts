@@ -595,8 +595,61 @@ export const TOWER_OF_LONDON: ExperimentDefinition = {
   },
 };
 
+/**
+ * Self-paced reading of garden-path sentences (Ferreira & Clifton; MacDonald et al.): "The
+ * horse raced past the barn fell" is read slowly at "fell", where the first reading collapses;
+ * with "that was" spelled out, it is not. Each segment's time is stored, the critical one on
+ * its own; a yes/no question after each sentence checks it was read. The sentences are English
+ * on either language run — a translation would not keep the ambiguity.
+ */
+export const SELF_PACED_READING: ExperimentDefinition = {
+  version: 1,
+  slug: 'exampleSelfPacedReading',
+  title: 'Self-Paced Reading: Garden Paths',
+  titleHe: 'קריאה בקצב עצמי: משפטי שביל הגן',
+  category: 'LANGUAGE',
+  instructions: {
+    en: 'Read each sentence one part at a time: press the space bar (or tap Next) to see the next part. Read naturally, then answer the question.',
+    he: 'קראו כל משפט חלק אחר חלק: לחצו על מקש הרווח (או הקישו "הבא") כדי לראות את החלק הבא. קראו באופן טבעי, ואז ענו על השאלה. המשפטים באנגלית.',
+  },
+  pools: {
+    sentences: [
+      { condition: 'garden path', text: 'The horse / raced / past the barn / fell / to the ground.', critical: 3, question: 'Did the horse fall?', questionHe: 'האם הסוס נפל?', answer: 'yes' },
+      { condition: 'garden path', text: 'The boat / floated / down the river / sank / last night.', critical: 3, question: 'Did the boat sink?', questionHe: 'האם הסירה טבעה?', answer: 'yes' },
+      { condition: 'garden path', text: 'The man / pushed / through the door / smiled / at us.', critical: 3, question: 'Did the man frown?', questionHe: 'האם האיש הזעיף פנים?', answer: 'no' },
+      { condition: 'garden path', text: 'The cake / baked / in the oven / burned / quickly.', critical: 3, question: 'Was the cake perfect?', questionHe: 'האם העוגה הייתה מושלמת?', answer: 'no' },
+      { condition: 'unambiguous', text: 'The horse / that was raced / past the barn / fell / to the ground.', critical: 3, question: 'Did the horse fall?', questionHe: 'האם הסוס נפל?', answer: 'yes' },
+      { condition: 'unambiguous', text: 'The boat / that was floated / down the river / sank / last night.', critical: 3, question: 'Did the boat sink?', questionHe: 'האם הסירה טבעה?', answer: 'yes' },
+      { condition: 'unambiguous', text: 'The man / who was pushed / through the door / smiled / at us.', critical: 3, question: 'Did the man frown?', questionHe: 'האם האיש הזעיף פנים?', answer: 'no' },
+      { condition: 'unambiguous', text: 'The cake / that was baked / in the oven / burned / quickly.', critical: 3, question: 'Was the cake perfect?', questionHe: 'האם העוגה הייתה מושלמת?', answer: 'no' },
+    ],
+  },
+  factors: [{ name: 'item', from: 'sentences' }],
+  repetitions: 1,
+  trial: {
+    phases: [
+      { name: 'read', display: { kind: 'blank' }, awaitsResponse: true },
+      { name: 'question', display: { kind: 'text', text: '{item.question}', textHe: '{item.questionHe}', size: 24 }, awaitsResponse: true, startsClock: true },
+    ],
+    // The question first: the first step is the scored answer; the reading times are stored with it.
+    response: [
+      { phase: 'question', kind: 'choice', options: [{ value: 'yes', label: 'Yes', labelHe: 'כן', key: 'f' }, { value: 'no', label: 'No', labelHe: 'לא', key: 'j' }] },
+      { phase: 'read', kind: 'reading', text: '{item.text}', critical: '{item.critical}' },
+    ],
+    correct: { kind: 'matchesFactor', factor: 'item.answer' },
+    itiMs: 600,
+  },
+  store: ['item.condition'],
+  dashboard: {
+    charts: [
+      { kind: 'bar', title: 'Reading time at the critical word (ms)', groupBy: 'item.condition', measure: 'mean', of: 'reading_critical_ms' },
+      { kind: 'bar', title: 'Comprehension', groupBy: 'item.condition', measure: 'accuracy' },
+    ],
+  },
+};
+
 export const PARADIGM_EXAMPLES: ExperimentDefinition[] = [
   TASK_SWITCHING, N_BACK, REVERSAL_LEARNING, IOWA_GAMBLING, MOTION_THRESHOLD,
   CORSI, AUDITORY_ODDBALL, GABOR_ORIENTATION, SPATIAL_MEMORY, STOP_SIGNAL, MOUSE_TRACKING,
-  TOWER_OF_HANOI, TOWER_OF_LONDON,
+  TOWER_OF_HANOI, TOWER_OF_LONDON, SELF_PACED_READING,
 ];

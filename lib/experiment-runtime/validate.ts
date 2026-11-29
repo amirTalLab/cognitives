@@ -16,6 +16,7 @@ import type { ExperimentDefinition, Factor, PoolItem, ResponseStep, Stage } from
 import { endsWithVideo, excluded, isCrossed, MAX_TRIALS, NO_RESPONSE, showsVideo } from './trials';
 import { TRACK_FIELDS } from './mouse';
 import { TOWER_FIELDS, towerProblem } from './towers';
+import { READING_FIELDS, readingSegments } from './reading';
 import { ONBOARDING_COMPONENTS, PHASE_COMPONENTS } from './component-names';
 import { SANDBOX_MAX_SCRIPT, scriptSyntaxError } from './sandbox';
 import { dryRun } from './dryrun';
@@ -503,9 +504,19 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
     if (!isStr((s as ResponseStep).kind)) bad(`Response #${i + 1}'s "kind"`, 'a string');
     const r = s as Record<string, unknown>;
     // A kind the runner does not know draws no controls, and the trial waits for ever.
-    const KINDS = ['choice', 'multiSelect', 'rating', 'slider', 'number', 'text', 'wordList', 'drawing', 'location', 'ordered', 'towers', 'none'];
+    const KINDS = ['choice', 'multiSelect', 'rating', 'slider', 'number', 'text', 'wordList', 'drawing', 'location', 'ordered', 'towers', 'reading', 'none'];
     if (isStr(r.kind) && !KINDS.includes(r.kind)) {
       err(`Response #${i + 1} is a "${r.kind}" response, which does not exist, so there would be no way to answer. The kinds are: ${KINDS.join(', ')}.`);
+    }
+    if (r.kind === 'reading') {
+      if (r.text === undefined || (isStr(r.text) && !r.text.trim())) bad(`Response #${i + 1}'s "text"`, 'the sentence to read, split with "/" into phrases or word by word');
+      if (r.mode !== undefined && r.mode !== 'window' && r.mode !== 'center') bad(`Response #${i + 1}'s "mode"`, '"window" or "center"');
+      if (isStr(r.text) && !r.text.includes('{') && r.critical !== undefined && typeof r.critical === 'number') {
+        const count = readingSegments(r.text).length;
+        if (!(Number.isInteger(r.critical) && r.critical >= 0 && r.critical < count)) {
+          err(`Response #${i + 1}: "critical" is segment ${String(r.critical)}, but the text has ${count} segments (counted from 0).`);
+        }
+      }
     }
     if (r.kind === 'towers') {
       const rule = r.rule === undefined ? 'hanoi' : r.rule;
@@ -1351,7 +1362,10 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
     if (t.kind !== 'choice') err(`Phase "${t.phase}": "track" records the path to a button, so it belongs on a "choice" answer, not "${t.kind}".`);
     else if (typeof (t as { track?: unknown }).track !== 'boolean') err(`Phase "${t.phase}": "track" is true or false.`);
   }
-  const towerFields = steps.some(s => s.kind === 'towers') ? [...TOWER_FIELDS] : [];
+  const towerFields = [
+    ...(steps.some(s => s.kind === 'towers') ? TOWER_FIELDS : []),
+    ...(steps.some(s => s.kind === 'reading') ? READING_FIELDS : []),
+  ];
   const trackFields = tracked.some(t => t.kind === 'choice' && (t as { track?: unknown }).track === true) ? TRACK_FIELDS : [];
   const stored = [...available, ...def.store, ...laterAnswers, ...trackFields, ...towerFields].map(s => s.replace(/\./g, '_'));
   const readable = (field: string) => stored.includes(field.replace(/\./g, '_')) || derived.has(field);

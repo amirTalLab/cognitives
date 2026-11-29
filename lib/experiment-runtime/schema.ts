@@ -824,6 +824,20 @@ export type ResponseSpec =
    * towers_solved. Score with `{"kind": "reported"}`: correct means solved in the minimum.
    * Chart `measure: "mean"` of towers_excess or towers_first_move_ms by problem difficulty.
    */
+  /**
+   * SELF-PACED READING (Just, Carpenter & Woolley): a sentence revealed one segment at a time,
+   * the space bar (or a tap) showing the next. Split on "/" for phrases ("The horse / raced
+   * / past the barn / fell."), otherwise word by word. `mode: "window"` (default) is the
+   * moving window — the other segments as dashes; `"center"` shows each alone in the middle.
+   * `critical` is the 0-based segment whose time is the measure (the disambiguating word),
+   * usually from the item: `"critical": "{item.critical}"`.
+   *
+   * Each row stores reading_times (ms per segment), reading_total_ms, reading_critical_ms and
+   * reading_segments. For a comprehension question after it, add a choice step for a later
+   * phase and list THAT step first in `response`, so it is the answer that is scored.
+   * Chart `measure: "mean", of: "reading_critical_ms"` by condition.
+   */
+  | { kind: 'reading'; text: Bound<string>; textHe?: Bound<string>; mode?: 'window' | 'center'; critical?: Bound<number> }
   | {
       kind: 'towers';
       start: number[][] | `{${string}}`;

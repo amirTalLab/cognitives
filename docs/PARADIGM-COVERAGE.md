@@ -218,6 +218,14 @@ Nothing on the list. Tower of Hanoi / London was the last; it is in the table ab
 
 ---
 
+## Beyond the list
+
+Paradigms the original scoring did not include, added since because lecturers bring them:
+
+| Paradigm | Built with |
+|---|---|
+| Self-paced reading (garden paths, ambiguity, agreement) | the `reading` answer: a moving window, every segment timed, the critical one stored — `SELF_PACED_READING` |
+
 ## The number
 
 | | Count | Share |
