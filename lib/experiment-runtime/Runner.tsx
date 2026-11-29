@@ -27,6 +27,7 @@ import {
   CHECK_ANSWER_AFTER_MS, CHECK_MAX_BLOCK_MS, CHECK_MAX_PHASE_MS, CHECK_PRACTICE_TRIALS, CHECK_TRIALS,
 } from './playthrough';
 import { saveTrial } from './store';
+import { trackMeasures, type PointerSample } from './mouse';
 
 /** One completed trial, ready to be stored. */
 export interface TrialRow {
@@ -77,6 +78,11 @@ interface RunnerProps {
  * factor. The last is why this takes the trial — bouba-kiki's control trials offer two
  * words where its main trials offer two shapes.
  */
+/** The question whose pointer path is recorded, if any (`track: true` on a choice). */
+function trackedStep(steps: ResponseStep[]): ResponseStep | undefined {
+  return steps.find(s => s.kind === 'choice' && (s as { track?: boolean }).track === true);
+}
+
 function responseSteps(def: TrialDesign, trial?: Trial): ResponseStep[] {
   let spec = def.trial.response;
 
@@ -155,6 +161,14 @@ export function Runner({
   // Extra columns a component phase observed — the triples a participant tested, whether the
   // frame timing held. Cleared per trial, with the answers, so nothing leaks into the next.
   const componentPayload = useRef<Record<string, unknown>>({});
+  // Mouse tracking: the pointer's path during a tracked question, and where it last was, so
+  // a path starts from the pointer's position when the question appears (the Start button).
+  const trackSamples = useRef<PointerSample[]>([]);
+  const trackPointer = useRef('');
+  const lastPointer = useRef<{ x: number; y: number } | null>(null);
+  // A tracked question opens with a Start button at the bottom, as MouseTracker does, so
+  // every path begins in the same place; the stimulus, the answers and the clock start on it.
+  const [trackReady, setTrackReady] = useState(false);
   // The same for a custom display (a sandboxed script), kept apart because it is untrusted:
   // it is merged UNDER the definition's own columns, so a script can never overwrite a
   // stored factor or the stage name. Its verdict for the `reported` rule travels separately.
@@ -361,6 +375,8 @@ export function Runner({
       } }),
       ...(stage ? { stage } : {}),
       ...(repetition !== undefined ? { repetition } : {}),
+      // The path to this answer, on a tracked question (mouse.ts).
+      ...(trackedStep(steps) && !early ? trackMeasures(trackSamples.current, trackPointer.current) : {}),
       // A component phase can add columns of its own. Last, so it cannot quietly overwrite
       // the stage name or a stored factor — a component decides what it observed, not what
       // block it was in.
@@ -574,6 +590,51 @@ export function Runner({
   // answered the way a participant would. Only in a check: a participant's run never
   // reaches any of this.
   const stageArea = useRef<HTMLDivElement>(null);
+
+  // Where the pointer is, always — so a tracked path can begin where the pointer rested when
+  // the question appeared, not where it first happened to move.
+  useEffect(() => {
+    const note = (e: PointerEvent) => { lastPointer.current = { x: e.clientX, y: e.clientY }; };
+    window.addEventListener('pointermove', note, { passive: true });
+    window.addEventListener('pointerdown', note, { passive: true, capture: true });
+    return () => {
+      window.removeEventListener('pointermove', note);
+      window.removeEventListener('pointerdown', note, { capture: true });
+    };
+  }, []);
+
+  // A tracked question records the pointer from its first moment to the click. Started
+  // afresh for every trial; the click itself (pointerdown, captured before the button's own
+  // handler) is the path's last point.
+  useEffect(() => { setTrackReady(false); }, [phaseIdx, trialIdx]);
+
+  useEffect(() => {
+    trackSamples.current = [];
+    trackPointer.current = '';
+    const tracked = trackedStep(steps);
+    if (!phase || !tracked || phase.name !== tracked.phase || feedback || iti || autopilot || !trackReady) return;
+    const area = stageArea.current;
+    if (!area) return;
+    const t0 = performance.now();
+    const at = (x: number, y: number, t: number) => {
+      const r = area.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      trackSamples.current.push({ t, x: (x - r.left) / r.width, y: (y - r.top) / r.height });
+    };
+    if (lastPointer.current) at(lastPointer.current.x, lastPointer.current.y, 0);
+    const record = (e: PointerEvent) => {
+      trackPointer.current = e.pointerType || trackPointer.current;
+      at(e.clientX, e.clientY, performance.now() - t0);
+    };
+    window.addEventListener('pointermove', record, { passive: true });
+    window.addEventListener('pointerdown', record, { passive: true, capture: true });
+    return () => {
+      window.removeEventListener('pointermove', record);
+      window.removeEventListener('pointerdown', record, { capture: true });
+    };
+    // Per phase of each trial; `steps` follows the trial.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phaseIdx, trialIdx, feedback, iti, autopilot, trackReady]);
   useEffect(() => {
     if (!autopilot || !trial || !phase || iti) return;
     const where = `${stage ? `Block "${stage}"` : 'The first block'}${practice ? ' (practice)' : ''}, phase "${phase.name}"`;
@@ -715,6 +776,8 @@ export function Runner({
   const shown = iti
     ? design.trial.itiDisplay
     : (feedback?.message && design.trial.feedback?.display) || phase.display;
+  const trackedNow = trackedStep(steps);
+  const awaitingStart = !!trackedNow && trackedNow.phase === phase.name && !trackReady && !autopilot && !feedback && !iti;
 
   return (
     <main style={{ height: '100dvh' }} className="bg-[#0f172a] flex flex-col">
@@ -770,7 +833,7 @@ export function Runner({
         ) : (
           // Keyed by trial and phase: a display that moves starts from its first frame in each
           // phase, and nothing of one trial's dots or stream carries into the next.
-          shown && <DisplayView key={`${trialIdx}-${phaseIdx}-${iti ? 'iti' : feedback?.message ? 'feedback' : 'phase'}`}
+          shown && !awaitingStart && <DisplayView key={`${trialIdx}-${phaseIdx}-${iti ? 'iti' : feedback?.message ? 'feedback' : 'phase'}`}
             node={shown} values={values} />
         )}
         {phase.component && !PhaseComponent && (
@@ -780,7 +843,19 @@ export function Runner({
           </p>
         )}
 
-        {showResponse && step && (
+        {awaitingStart && (
+          <div style={{ position: 'relative', width: '100%', height: 400 }}>
+            <button data-track-start
+              onPointerDown={e => { e.preventDefault(); clock.current = performance.now(); setTrackReady(true); }}
+              onClick={e => { if (e.detail === 0) { clock.current = performance.now(); setTrackReady(true); } }}
+              style={{ position: 'absolute', ...positionedPlace('bottom'), transform: 'translate(-50%, -50%)' }}
+              className="px-8 py-3 rounded-xl bg-purple-500 hover:bg-purple-400 text-white font-bold text-lg touch-manipulation">
+              {rtl ? 'התחלה' : 'Start'}
+            </button>
+          </div>
+        )}
+
+        {showResponse && step && !awaitingStart && (
           <ResponseView step={step} values={values} rtl={rtl} onAnswer={answer} highlight={retryHint}
             deadlineMs={typedStep(step)
               ? Number(resolve(phase.timeoutMs, values) ?? 0) || undefined

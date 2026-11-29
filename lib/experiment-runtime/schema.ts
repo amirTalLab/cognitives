@@ -727,6 +727,20 @@ export type ResponseSpec =
        */
       optionsFrom?: string;
       layout?: 'row' | 'column' | 'sides' | 'positioned';
+      /**
+       * Record the pointer's path from the moment this question appears until the answer —
+       * MOUSE TRACKING (Freeman's MouseTracker): how strongly the option not chosen pulled
+       * the hand toward it. Each row then carries `track_max_deviation` (the furthest the path
+       * strays from a straight line, as a fraction of it), `track_initiation_ms`,
+       * `track_x_flips`, `track_path` (21 points) and `track_pointer` ("mouse"/"touch").
+       * Chart them with `measure: "mean", of: "track_max_deviation"`.
+       *
+       * The standard layout: `layout: "positioned"` with the two answers `at` "top-left" and
+       * "top-right", after a phase whose only button is a Start `at` "bottom" — so every path
+       * begins in the same place. Mouse only, in practice: a finger moves the pointer only
+       * while touching, so tell participants to use a computer.
+       */
+      track?: boolean;
     }
   | {
       kind: 'rating';

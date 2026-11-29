@@ -14,6 +14,7 @@
 // type stripping — that leaves a value import of a types-only module behind and fails.
 import type { ExperimentDefinition, Factor, PoolItem, ResponseStep, Stage } from './schema';
 import { endsWithVideo, excluded, isCrossed, MAX_TRIALS, NO_RESPONSE, showsVideo } from './trials';
+import { TRACK_FIELDS } from './mouse';
 import { ONBOARDING_COMPONENTS, PHASE_COMPONENTS } from './component-names';
 import { SANDBOX_MAX_SCRIPT, scriptSyntaxError } from './sandbox';
 import { dryRun } from './dryrun';
@@ -1320,7 +1321,14 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
   // The answer to every question after the first is saved under its phase's name, so a
   // chart can group by it ("noticed" in a yes/no after a count).
   const laterAnswers = steps.slice(1).map(s => s.phase);
-  const stored = [...available, ...def.store, ...laterAnswers].map(s => s.replace(/\./g, '_'));
+  // A tracked question stores the pointer path's measures on every row (mouse.ts).
+  const tracked = steps.filter(s => (s as { track?: unknown }).track !== undefined);
+  for (const t of tracked) {
+    if (t.kind !== 'choice') err(`Phase "${t.phase}": "track" records the path to a button, so it belongs on a "choice" answer, not "${t.kind}".`);
+    else if (typeof (t as { track?: unknown }).track !== 'boolean') err(`Phase "${t.phase}": "track" is true or false.`);
+  }
+  const trackFields = tracked.some(t => t.kind === 'choice' && (t as { track?: unknown }).track === true) ? TRACK_FIELDS : [];
+  const stored = [...available, ...def.store, ...laterAnswers, ...trackFields].map(s => s.replace(/\./g, '_'));
   const readable = (field: string) => stored.includes(field.replace(/\./g, '_')) || derived.has(field);
 
   // A branch with no case for some level of its factor falls back to the first one, which

@@ -168,7 +168,7 @@ per studied item.
 | Go/No-Go | withheld response, built for Posner cueing |
 | Implicit association test | its blocks are the mapping switches |
 
-### ✅ Closed by sequence factors, staircases, sound, video and new answers — 12
+### ✅ Closed by sequence factors, staircases, sound, video, mouse tracking and new answers — 13
 
 Every one of these was a gap; each now has a worked example in
 `lib/experiment-runtime/paradigms.ts` that validates, dry-runs and is taken through the
@@ -187,6 +187,7 @@ automatic run-through by the browser suite.
 | Change blindness | `sequence` with `repeat` (flicker paradigm) |
 | Inattentional blindness | `video` (its phase ends with the clip) + a count and a yes/no — `INATTENTIONAL_BLINDNESS` (the lecturer uploads the clip) |
 | McGurk effect | `video` — sound and picture are one file, so they stay in sync |
+| Mouse tracking | `track: true` on a choice: a Start button, the path to the answer, its maximum deviation, initiation time and direction changes — `MOUSE_TRACKING` |
 | Stop-signal | `sequence` with `hold` (the signal comes up mid-answer) + a `staircase` with `when` (the delay moves after stop trials only) — `STOP_SIGNAL` |
 
 Also new beside them: Gabor patches (`gabor` — `GABOR_ORIENTATION`), spatial memory and
@@ -208,12 +209,11 @@ These still demonstrate the effect. The spec must say so explicitly — a third 
 alongside `[from paper]` and `[inferred]`: `[simplified — not supported]` — so the lecturer
 decides whether the simplification is acceptable.
 
-### ❌ Out of scope — 2
+### ❌ Out of scope — 1
 
 | Paradigm | Blocker |
 |---|---|
 | Tower of London / Hanoi | interactive problem-solving state |
-| Mouse tracking | continuous trajectory capture |
 
 ---
 
@@ -221,12 +221,12 @@ decides whether the simplification is acceptable.
 
 | | Count | Share |
 |---|---|---|
-| Buildable now | 43 | 88% |
-| + declared simplifications | 47 | 96% |
+| Buildable now | 44 | 90% |
+| + declared simplifications | 48 | 98% |
 | Still open | 0 | 0% |
-| Out of scope (or a custom display) | 2 | 4% |
+| Out of scope (or a custom display) | 1 | 2% |
 
-**88% with the model as it stands, 96% with the declared simplifications.** The two left are a puzzle with its own state and continuous mouse tracking.
+**90% with the model as it stands, 98% with the declared simplifications.** The one left is a puzzle with its own state (Tower of Hanoi / London).
 
 Two of the original six gaps are closed — withheld responses and block structure — which
 moved Go/No-Go and the implicit association test into "buildable now". The prediction that

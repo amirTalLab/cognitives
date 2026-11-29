@@ -450,7 +450,68 @@ export const INATTENTIONAL_BLINDNESS: ExperimentDefinition = {
   dashboard: { charts: [{ kind: 'bar', title: 'Noticed something unusual', groupBy: 'noticed', measure: 'count' }] },
 };
 
+/**
+ * Mouse tracking (Dale, Kehoe & Spivey 2007): is it a mammal or a fish? Press Start at the
+ * bottom, then move to the answer in the top corner. On an atypical animal — a whale, a bat —
+ * the hand curves toward the wrong category on its way to the right one, and the path's
+ * maximum deviation says how strongly. Use a mouse: a finger has no path between touches.
+ */
+export const MOUSE_TRACKING: ExperimentDefinition = {
+  version: 1,
+  slug: 'exampleMouseTracking',
+  title: 'Mouse Tracking: Category Typicality',
+  titleHe: 'מעקב עכבר: טיפוסיות קטגוריה',
+  category: 'LANGUAGE',
+  instructions: {
+    en: 'Use a mouse. Press Start, then move to MAMMAL or FISH as fast as you can. Start moving right away.',
+    he: 'השתמשו בעכבר. לחצו התחלה, ואז הזיזו אל יונק או דג מהר ככל האפשר. התחילו לזוז מיד.',
+  },
+  pools: {
+    animals: [
+      { word: 'dog', wordHe: 'כלב', category: 'mammal', typicality: 'typical' },
+      { word: 'horse', wordHe: 'סוס', category: 'mammal', typicality: 'typical' },
+      { word: 'whale', wordHe: 'לווייתן', category: 'mammal', typicality: 'atypical' },
+      { word: 'bat', wordHe: 'עטלף', category: 'mammal', typicality: 'atypical' },
+      { word: 'salmon', wordHe: 'סלמון', category: 'fish', typicality: 'typical' },
+      { word: 'trout', wordHe: 'פורל', category: 'fish', typicality: 'typical' },
+      { word: 'eel', wordHe: 'צלופח', category: 'fish', typicality: 'atypical' },
+      { word: 'seahorse', wordHe: 'סוסון ים', category: 'fish', typicality: 'atypical' },
+    ],
+  },
+  factors: [{ name: 'animal', from: 'animals' }],
+  repetitions: 2,
+  practice: { count: 2, feedback: true, record: false },
+  trial: {
+    phases: [
+      {
+        name: 'choose',
+        display: { kind: 'text', text: '{animal.word}', textHe: '{animal.wordHe}', size: 40 },
+        awaitsResponse: true,
+        startsClock: true,
+      },
+    ],
+    response: {
+      kind: 'choice',
+      layout: 'positioned',
+      track: true,
+      options: [
+        { value: 'mammal', label: 'MAMMAL', labelHe: 'יונק', at: 'top-left' },
+        { value: 'fish', label: 'FISH', labelHe: 'דג', at: 'top-right' },
+      ],
+    },
+    correct: { kind: 'matchesFactor', factor: 'animal.category' },
+    itiMs: 300,
+  },
+  store: ['animal.word', 'animal.category', 'animal.typicality'],
+  dashboard: {
+    charts: [
+      { kind: 'bar', title: 'Pull toward the other category (max deviation)', groupBy: 'animal.typicality', measure: 'mean', of: 'track_max_deviation', correctOnly: true },
+      { kind: 'bar', title: 'Reaction time', groupBy: 'animal.typicality', measure: 'meanRt', correctOnly: true },
+    ],
+  },
+};
+
 export const PARADIGM_EXAMPLES: ExperimentDefinition[] = [
   TASK_SWITCHING, N_BACK, REVERSAL_LEARNING, IOWA_GAMBLING, MOTION_THRESHOLD,
-  CORSI, AUDITORY_ODDBALL, GABOR_ORIENTATION, SPATIAL_MEMORY, STOP_SIGNAL,
+  CORSI, AUDITORY_ODDBALL, GABOR_ORIENTATION, SPATIAL_MEMORY, STOP_SIGNAL, MOUSE_TRACKING,
 ];
