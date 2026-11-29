@@ -76,3 +76,4 @@ test('a slug the runtime cannot use is cleaned, or made from the title', () => {
   assert.equal(usableSlug(undefined, undefined), '');
   assert.equal(usableSlug('good-slug', 'ignored'), 'good-slug');
 });
+

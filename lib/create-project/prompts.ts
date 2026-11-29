@@ -308,11 +308,24 @@ ${fields}${assetBlock}`;
  * `messages` is the running conversation; the last turn (which must be the lecturer's) is
  * the request, and the rest is the history shown back for context.
  */
+/**
+ * How much of the conversation goes with each change. The definition itself is sent whole
+ * and is the real state; the history only gives context. Sent in full, a long session — with
+ * its automatic-check rounds, each a list of problems — made every later change slower and
+ * dearer without making it better.
+ */
+export const REFINE_HISTORY_MESSAGES = 12;
+export const REFINE_HISTORY_CHARS = 1500;
+
 export function refineUserText(definition: ExperimentDefinition, messages: ChatMessage[]): string {
   const request = messages[messages.length - 1];
-  const history = messages.slice(0, -1)
-    .map(m => `${m.role === 'user' ? 'Lecturer' : 'You'}: ${m.content}`)
-    .join('\n');
+  const earlier = messages.slice(0, -1);
+  const kept = earlier.slice(-REFINE_HISTORY_MESSAGES);
+  const clip = (s: string) => (s.length > REFINE_HISTORY_CHARS ? `${s.slice(0, REFINE_HISTORY_CHARS)}… [shortened]` : s);
+  const history = [
+    ...(earlier.length > kept.length ? [`[${earlier.length - kept.length} earlier message(s) left out; the definition above already includes their effect]`] : []),
+    ...kept.map(m => `${m.role === 'user' ? 'Lecturer' : 'You'}: ${clip(m.content)}`),
+  ].join('\n');
 
   return `Here is the current experiment definition:
 
