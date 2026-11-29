@@ -8,7 +8,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Display } from './schema';
-import { lookup, resolve, seededRandom } from './trials';
+import { lookup, MEDIA_ENDED, resolve, seededRandom } from './trials';
 import { dotField, dotParams, movingAt, sequenceIndex } from './motion';
 import { playSound, playTone, unlockAudioOnGesture } from './audio';
 
@@ -542,6 +542,67 @@ function SoundView({ node, values }: { node: Extract<Display, { kind: 'sound' }>
   return <div data-display="sound"><SoundVisual visual={node.visual} values={values} /></div>;
 }
 
+/**
+ * A video, from its start, as the phase begins. Ends its phase when it ends (the runner waits
+ * for MEDIA_ENDED when the phase has no duration). A browser that will not start it by itself
+ * gets a play button; a file that cannot load says so and lets the experiment go on, rather
+ * than holding a blank phase until the cap.
+ */
+function VideoView({ node, values }: { node: Extract<Display, { kind: 'video' }>; values: Values }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [state, setState] = useState<'playing' | 'blocked' | 'failed'>('playing');
+  const [opts] = useState(() => {
+    const volume = Number(resolve(node.volume, values) ?? 1);
+    const width = Number(resolve(node.width, values) ?? 640);
+    return {
+      url: assetUrl(String(resolve(node.src, values) ?? ''), values[ASSET_BASE_KEY]),
+      muted: resolve(node.muted, values) === true,
+      volume: Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 1,
+      width: Number.isFinite(width) && width > 0 ? width : 640,
+    };
+  });
+  const ended = () => window.dispatchEvent(new Event(MEDIA_ENDED));
+
+  useEffect(() => {
+    const v = ref.current;
+    if (!v) return;
+    v.volume = opts.volume;
+    // Started here rather than with autoplay, so a refusal (sound before any tap, a low-power
+    // mode) is caught and turned into a button instead of a frozen first frame.
+    v.play().catch(() => setState(s => (s === 'failed' ? s : 'blocked')));
+  }, [opts]);
+
+  useEffect(() => {
+    if (state !== 'failed') return;
+    const t = setTimeout(ended, 2500);
+    return () => clearTimeout(t);
+  }, [state]);
+
+  return (
+    <div data-display="video" data-state={state} style={{ position: 'relative', width: '100%', display: 'flex', justifyContent: 'center' }}>
+      <video
+        ref={ref}
+        src={opts.url}
+        muted={opts.muted}
+        loop={!!node.loop}
+        playsInline
+        preload="auto"
+        onEnded={ended}
+        onError={() => setState('failed')}
+        style={{ width: opts.width, maxWidth: '100%', maxHeight: '60vh', display: state === 'failed' ? 'none' : 'block', background: '#000' }}
+      />
+      {state === 'blocked' && (
+        <button
+          onClick={() => { ref.current?.play().then(() => setState('playing')).catch(() => undefined); }}
+          style={{ position: 'absolute', inset: 0, margin: 'auto', width: 96, height: 96, borderRadius: '50%', border: 0,
+            background: 'rgba(167,139,250,0.9)', color: '#fff', fontSize: 40, cursor: 'pointer' }}
+          aria-label="Play">▶</button>
+      )}
+      {state === 'failed' && <p style={{ color: '#9ca3af', fontSize: 14 }}>The video could not be loaded.</p>}
+    </div>
+  );
+}
+
 /** A Gabor patch, drawn once into a canvas: a sine grating under a Gaussian window, on grey. */
 function GaborView({ node, values }: { node: Extract<Display, { kind: 'gabor' }>; values: Values }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -611,6 +672,9 @@ export function DisplayView({ node, values }: { node: Display; values: Values })
 
     case 'sound':
       return <SoundView node={node} values={values} />;
+
+    case 'video':
+      return <VideoView node={node} values={values} />;
 
     case 'gabor':
       return <GaborView node={node} values={values} />;

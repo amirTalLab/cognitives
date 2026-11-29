@@ -496,7 +496,7 @@ A compressed copy under 3.2MB works without it.`);
     }
 
     setAssetErrors([]);
-    await run(`Uploading ${chosen.length} image${chosen.length === 1 ? '' : 's'}…`, async () => {
+    await run(`Uploading ${chosen.length} file${chosen.length === 1 ? '' : 's'}…`, async () => {
       const result = await uploadAssets(spec.slug, chosen, assets ?? undefined);
       if (result.error) throw new Error(result.error);
       if (result.manifest) setAssets(result.manifest);
@@ -1514,22 +1514,23 @@ A compressed copy under 3.2MB works without it.`);
             <div className="bg-gray-900 border border-gray-700 rounded-2xl p-6">
               <div className="flex items-center gap-2 mb-2">
                 <ImageIcon className="w-4 h-4 text-gray-500" />
-                <span className="text-sm font-medium text-gray-200">Stimulus images</span>
+                <span className="text-sm font-medium text-gray-200">Stimulus files</span>
                 <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full border text-gray-500 border-gray-600">
                   optional
                 </span>
               </div>
               <p className="text-sm text-gray-400 mb-4">
-                Only for experiments where the picture <em>is</em> the stimulus — faces, mental-rotation figures,
-                scenes. Shapes and text are drawn without any file, so most experiments need nothing here.
+                Only for experiments where the file <em>is</em> the stimulus — faces, mental-rotation figures,
+                scenes, spoken words or sounds, video clips. Shapes, text and pure tones are drawn without any
+                file, so most experiments need nothing here. Pictures up to 5MB, sounds 10MB, videos 50MB.
                 Upload before generating: the design has to name these files.
               </p>
 
               <div className="flex items-center gap-3 flex-wrap">
                 <label className={`${BTN} cursor-pointer`}>
-                  <input type="file" multiple accept="image/*" className="hidden"
+                  <input type="file" multiple accept="image/*,audio/*,video/mp4,video/webm" className="hidden"
                     onChange={e => { const f = Array.from(e.target.files ?? []); if (f.length) void onPickAssets(f); }} />
-                  {assets ? 'Add more images' : 'Choose images'}
+                  {assets ? 'Add more files' : 'Choose files'}
                 </label>
                 {assets && (
                   <>

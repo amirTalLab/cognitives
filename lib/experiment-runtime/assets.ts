@@ -12,11 +12,24 @@ import type { AssetManifest } from './schema';
 
 export const ASSET_BUCKET = 'experiment-assets';
 
-/** Matches what the terminal path accepts, so a definition behaves the same either way. */
-const ALLOWED = /\.(png|jpe?g|gif|webp|svg)$/i;
+/**
+ * What a stimulus file may be, and how large. Matches what the terminal path accepts, so a
+ * definition behaves the same either way. Pictures are small — a 10MB upload is a photo
+ * nobody resized; a sound a few MB; a video clip needs room.
+ */
+const KINDS: { test: RegExp; label: string; maxBytes: number; contentType: (ext: string) => string }[] = [
+  { test: /\.(png|jpe?g|gif|webp|svg)$/i, label: 'image', maxBytes: 5 * 1024 * 1024,
+    contentType: ext => (ext === 'svg' ? 'image/svg+xml' : ext === 'jpg' ? 'image/jpeg' : `image/${ext}`) },
+  { test: /\.(mp3|wav|ogg|m4a)$/i, label: 'sound', maxBytes: 10 * 1024 * 1024,
+    contentType: ext => ({ mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4' } as Record<string, string>)[ext] ?? 'audio/mpeg' },
+  { test: /\.(mp4|webm)$/i, label: 'video', maxBytes: 50 * 1024 * 1024,
+    contentType: ext => `video/${ext}` },
+];
 
-/** Per file. Stimuli are small; a 10MB upload is a photo nobody resized, not a stimulus. */
-const MAX_BYTES = 5 * 1024 * 1024;
+/** The kind of stimulus a filename is, or undefined when it is not one this site takes. */
+export function stimulusKind(name: string) {
+  return KINDS.find(k => k.test.test(name));
+}
 
 export interface UploadResult {
   manifest?: AssetManifest;
@@ -44,18 +57,20 @@ export async function uploadAssets(
   const uploaded: string[] = [];
 
   for (const file of files) {
-    if (!ALLOWED.test(file.name)) {
-      failed.push({ name: file.name, reason: 'not an image (png, jpg, gif, webp or svg)' });
+    const kind = stimulusKind(file.name);
+    if (!kind) {
+      failed.push({ name: file.name, reason: 'not a picture (png, jpg, gif, webp, svg), sound (mp3, wav, ogg, m4a) or video (mp4, webm)' });
       continue;
     }
-    if (file.size > MAX_BYTES) {
-      failed.push({ name: file.name, reason: `${(file.size / 1024 / 1024).toFixed(1)}MB — over the 5MB limit` });
+    if (file.size > kind.maxBytes) {
+      failed.push({ name: file.name, reason: `${(file.size / 1024 / 1024).toFixed(1)}MB — over the ${kind.maxBytes / 1024 / 1024}MB limit for a ${kind.label}` });
       continue;
     }
+    const ext = file.name.split('.').pop()!.toLowerCase();
 
     const { error } = await sb.storage
       .from(ASSET_BUCKET)
-      .upload(`${slug}/${file.name}`, file, { upsert: true, contentType: file.type || undefined });
+      .upload(`${slug}/${file.name}`, file, { upsert: true, contentType: file.type || kind.contentType(ext) });
 
     if (error) {
       const missing = /bucket not found/i.test(error.message);

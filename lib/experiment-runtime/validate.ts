@@ -13,7 +13,7 @@
 // scripts/definition.mjs, which runs the real validator from the terminal under Node's
 // type stripping — that leaves a value import of a types-only module behind and fails.
 import type { ExperimentDefinition, Factor, PoolItem, ResponseStep, Stage } from './schema';
-import { excluded, isCrossed, MAX_TRIALS, NO_RESPONSE } from './trials';
+import { endsWithVideo, excluded, isCrossed, MAX_TRIALS, NO_RESPONSE, showsVideo } from './trials';
 import { ONBOARDING_COMPONENTS, PHASE_COMPONENTS } from './component-names';
 import { SANDBOX_MAX_SCRIPT, scriptSyntaxError } from './sandbox';
 import { dryRun } from './dryrun';
@@ -177,13 +177,13 @@ function referencesIn(node: unknown, out: string[] = []): string[] {
   return out;
 }
 
-/** Every `src` on an image display, however deeply nested inside pairs, stacks and arrays. */
+/** Every `src` on an image, sound or video display, however deeply nested inside pairs, stacks and arrays. */
 function imageSources(node: unknown, out: string[] = []): string[] {
   if (Array.isArray(node)) {
     for (const item of node) imageSources(item, out);
   } else if (node && typeof node === 'object') {
     const rec = node as Record<string, unknown>;
-    if (rec.kind === 'image' && typeof rec.src === 'string') out.push(rec.src);
+    if ((rec.kind === 'image' || rec.kind === 'sound' || rec.kind === 'video') && typeof rec.src === 'string') out.push(rec.src);
     for (const value of Object.values(rec)) imageSources(value, out);
   }
   return out;
@@ -1024,8 +1024,11 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
 
   for (const phase of def.trial.phases) {
     // A custom display may end itself with exp.done(); customIssues checks that it does.
-    if (!phase.awaitsResponse && phase.durationMs === undefined && !phase.custom) {
-      err(`Phase "${phase.name}" is timed but has no duration, so it would never advance.`);
+    // A video with no duration ends its phase when it ends (endsWithVideo).
+    if (!phase.awaitsResponse && phase.durationMs === undefined && !phase.custom && !endsWithVideo(phase)) {
+      err(showsVideo(phase.display)
+        ? `Phase "${phase.name}" shows a looping video and has no duration, so it would never advance. Give it "durationMs", or drop "loop" so it ends with the video.`
+        : `Phase "${phase.name}" is timed but has no duration, so it would never advance.`);
     }
     if (typeof phase.durationMs === 'number' && phase.durationMs < 0) {
       err(`Phase "${phase.name}" has a negative duration.`);
@@ -1218,7 +1221,7 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
   if (needed.size > 0 && !def.assets) {
     const shown = [...needed].slice(0, 3).map(s => `"${s}"`).join(', ');
     err(
-      `This experiment shows images (${shown}) but has no assets. ` +
+      `This experiment uses files (${shown}) but has no assets. ` +
       'Upload the files with `npm run exp:assets`, or point src at a full URL.',
     );
   } else if (def.assets) {
@@ -1228,7 +1231,7 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
     if (missing.length > 0) {
       const shown = missing.slice(0, 5).join(', ');
       const rest = missing.length > 5 ? ` (and ${missing.length - 5} more)` : '';
-      err(`These image files are used but were not uploaded: ${shown}${rest}.`);
+      err(`These files are used but were not uploaded: ${shown}${rest}.`);
     }
     if (def.assets.files.length === 0) {
       warn('The assets manifest is empty, so nothing was uploaded.');
@@ -1304,7 +1307,10 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
   // experiment is usually about a LATER block, and reading only `def.store` reported nine
   // false alarms on a correct definition — each one saying a working chart "would show
   // nothing", which is exactly the advice that makes someone rewrite a design that was fine.
-  const stored = [...available, ...def.store].map(s => s.replace(/\./g, '_'));
+  // The answer to every question after the first is saved under its phase's name, so a
+  // chart can group by it ("noticed" in a yes/no after a count).
+  const laterAnswers = steps.slice(1).map(s => s.phase);
+  const stored = [...available, ...def.store, ...laterAnswers].map(s => s.replace(/\./g, '_'));
   const readable = (field: string) => stored.includes(field.replace(/\./g, '_')) || derived.has(field);
 
   // A branch with no case for some level of its factor falls back to the first one, which
@@ -1565,7 +1571,7 @@ export const DISPLAY_KINDS = [
   'text', 'fixation', 'blank', 'mask', 'pair', 'svgPath', 'shape', 'image', 'composite',
   'array', 'positioned', 'stack', 'row', 'frame', 'switch',
   'dots', 'sequence', 'moving', 'overlay',
-  'tone', 'sound', 'gabor', 'spot',
+  'tone', 'sound', 'gabor', 'spot', 'video',
 ] as const;
 
 /**
@@ -1578,6 +1584,7 @@ const LIKELY_KIND: [RegExp, string][] = [
   [/mov|motion|anim|glide|translat|spin|rotat/i, 'moving'],
   [/layer|overlay|over|behind|superim/i, 'overlay'],
   [/tone|beep|pitch|freq|sine|oscil/i, 'tone'],
+  [/video|movie|clip|film|mp4|webm/i, 'video'],
   [/sound|audio|voice|speech|music|wav|mp3/i, 'sound'],
   [/gabor|grating|stripe|sinus/i, 'gabor'],
   [/word|label|letter|string/i, 'text'],
@@ -1816,6 +1823,15 @@ function checkDisplay(node: unknown, at: string, out: ValidationIssue[]): void {
       if (vol !== undefined && !(Number(vol) > 0 && Number(vol) <= 1)) err(`${at}: "volume" is from 0 to 1, not ${JSON.stringify(vol)}.`);
       oneOf('ear', EARS);
       child(node.visual, 'visual', false);
+      break;
+    }
+    case 'video': {
+      if (node.src === undefined) err(`${at}: a "video" display needs "src", the video file.`);
+      const vol = literal(node.volume);
+      if (vol !== undefined && !(Number(vol) > 0 && Number(vol) <= 1)) err(`${at}: "volume" is from 0 to 1, not ${JSON.stringify(vol)}.`);
+      const w = literal(node.width);
+      if (w !== undefined && !(Number(w) > 0)) err(`${at}: "width" is in pixels and must be above 0.`);
+      if (node.loop !== undefined && typeof node.loop !== 'boolean') err(`${at}: "loop" is true or false.`);
       break;
     }
     case 'spot': {

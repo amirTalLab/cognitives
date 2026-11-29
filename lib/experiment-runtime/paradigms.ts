@@ -411,6 +411,45 @@ export const STOP_SIGNAL: ExperimentDefinition = {
   },
 };
 
+/**
+ * Inattentional blindness (Simons & Chabris): count the passes made by one team, then say
+ * whether anything unusual happened. The clip plays to its end — the phase has no duration,
+ * so it ends when the video does — and then come the count and the question.
+ *
+ * Not among the run-through examples: it needs a clip, and the clip is the lecturer's to
+ * upload (the original is copyrighted). `assets` here names the file the definition expects;
+ * a real one is written by the upload.
+ */
+export const INATTENTIONAL_BLINDNESS: ExperimentDefinition = {
+  version: 1,
+  slug: 'exampleInattentionalBlindness',
+  title: 'Inattentional Blindness',
+  titleHe: 'עיוורון קשב',
+  category: 'ATTENTION',
+  instructions: {
+    en: 'Watch the video and count how many times the players in WHITE pass the ball. Count silently and carefully.',
+    he: 'צפו בסרטון וספרו כמה פעמים השחקנים בלבן מוסרים את הכדור. ספרו בשקט ובקפידה.',
+  },
+  assets: { base: 'https://example.invalid/experiment-assets/exampleInattentionalBlindness/', files: ['passes.mp4'] },
+  factors: [{ name: 'clip', levels: ['passes.mp4'] }],
+  repetitions: 1,
+  trial: {
+    phases: [
+      { name: 'ready', display: { kind: 'fixation' }, durationMs: 1000 },
+      { name: 'watch', display: { kind: 'video', src: '{clip}' } },
+      { name: 'count', display: { kind: 'text', text: 'How many passes did the WHITE team make?', textHe: 'כמה מסירות ביצעה הקבוצה הלבנה?', size: 22 }, awaitsResponse: true, startsClock: true },
+      { name: 'noticed', display: { kind: 'text', text: 'Did you notice anything unusual in the video?', textHe: 'האם שמתם לב למשהו חריג בסרטון?', size: 22 }, awaitsResponse: true },
+    ],
+    response: [
+      { phase: 'count', kind: 'number', min: 0, max: 100 },
+      { phase: 'noticed', kind: 'choice', options: [{ value: 'yes', label: 'Yes', labelHe: 'כן' }, { value: 'no', label: 'No', labelHe: 'לא' }] },
+    ],
+    correct: { kind: 'none' },
+  },
+  store: ['clip'],
+  dashboard: { charts: [{ kind: 'bar', title: 'Noticed something unusual', groupBy: 'noticed', measure: 'count' }] },
+};
+
 export const PARADIGM_EXAMPLES: ExperimentDefinition[] = [
   TASK_SWITCHING, N_BACK, REVERSAL_LEARNING, IOWA_GAMBLING, MOTION_THRESHOLD,
   CORSI, AUDITORY_ODDBALL, GABOR_ORIENTATION, SPATIAL_MEMORY, STOP_SIGNAL,

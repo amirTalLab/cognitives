@@ -16,7 +16,7 @@ import { motion } from 'framer-motion';
 import type { ExperimentDefinition, ResponseSpec, ResponseStep, TrialDesign } from './schema';
 import {
   buildTrials, EARLY_RESPONSE, expandRecall, feedbackMessage, isCorrect, NO_RESPONSE, payloadOf,
-  lookup, phaseDuration, REPORTED_CORRECT_KEY, resolve, SHOWN, stepStaircase, Trial,
+  endsWithVideo, lookup, MEDIA_ENDED, MEDIA_MAX_MS, phaseDuration, REPORTED_CORRECT_KEY, resolve, SHOWN, stepStaircase, Trial,
 } from './trials';
 import { DisplayView, SEED_KEY, ASSET_BASE_KEY, LANGUAGE_KEY, positionedPlace, squareSide } from './DisplayView';
 import { PHASE_COMPONENT_MAP } from './components';
@@ -489,6 +489,16 @@ export function Runner({
     if (phase.custom && phase.durationMs === undefined) {
       if (phase.startsClock) clock.current = performance.now();
       return;
+    }
+    // A video with no duration ends its phase when it ends — capped, so a stalled file cannot
+    // hold the class. The check robot does not watch it: it moves on as from any timed phase.
+    if (endsWithVideo(phase) && !autopilot) {
+      if (phase.startsClock) clock.current = performance.now();
+      let moved = false;
+      const next = () => { if (!moved) { moved = true; setPhaseIdx(i => i + 1); } };
+      window.addEventListener(MEDIA_ENDED, next);
+      const cap = setTimeout(next, MEDIA_MAX_MS);
+      return () => { window.removeEventListener(MEDIA_ENDED, next); clearTimeout(cap); };
     }
     const full = trial ? phaseDuration(phase, trial, phaseIdx) : 0;
     const ms = autopilot ? Math.min(full, CHECK_MAX_PHASE_MS) : full;

@@ -40,6 +40,9 @@ const KIND_ALIASES: Record<string, { kind: string; requires?: string[] }> = {
   pureTone: { kind: 'tone', requires: ['frequency'] },
   audio: { kind: 'sound', requires: ['src'] },
   soundFile: { kind: 'sound', requires: ['src'] },
+  movie: { kind: 'video', requires: ['src'] },
+  clip: { kind: 'video', requires: ['src'] },
+  videoFile: { kind: 'video', requires: ['src'] },
   grating: { kind: 'gabor', requires: ['orientation'] },
   gaborPatch: { kind: 'gabor', requires: ['orientation'] },
 };

@@ -477,6 +477,20 @@ export type Display =
    */
   | { kind: 'sound'; src: Bound<string>; volume?: Bound<number>; ear?: Bound<'both' | 'left' | 'right'>; visual?: Display }
   /**
+   * A video file from the uploaded assets (or a site URL), played from the start when the
+   * phase starts — with its own soundtrack unless `muted`. Inattentional blindness (the
+   * gorilla among the ball passers), the McGurk effect (a face saying "ga" over the sound
+   * "ba" — sound and picture are one file, so they stay in sync), emotional or naturalistic
+   * clips, event segmentation.
+   *
+   * A phase showing a video with NO `durationMs` ends when the video ends — the usual case,
+   * since the clip's length is not known when the definition is written. Give `durationMs`
+   * only to cut it short, and always with `loop`. `width` is in pixels (default 640, never
+   * wider than the screen). If the browser will not start it by itself, a play button
+   * appears. Upload the file with the other assets (mp4 or webm, up to 50MB).
+   */
+  | { kind: 'video'; src: Bound<string>; muted?: Bound<boolean>; loop?: boolean; volume?: Bound<number>; width?: Bound<number> }
+  /**
    * A Gabor patch: a striped grating fading out at the edges, on mid-grey — THE stimulus
    * of low-level vision. Orientation discrimination, contrast detection (with a staircase
    * on `contrast`), perceptual learning, visual crowding.

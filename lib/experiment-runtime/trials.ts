@@ -871,3 +871,28 @@ export function stepStaircase(
   }
   return next;
 }
+
+/** Sent by a video when it finishes, so a phase waiting for it can move on. */
+export const MEDIA_ENDED = 'cognitives-media-ended';
+/** The longest a phase waits for a video to end — a stalled file must not hold a class for ever. */
+export const MEDIA_MAX_MS = 15 * 60_000;
+
+/** Whether a display shows a video anywhere inside it (in a stack, an overlay, a switch case). */
+export function showsVideo(display: unknown): boolean {
+  if (!display || typeof display !== 'object') return false;
+  if (Array.isArray(display)) return display.some(showsVideo);
+  const node = display as Record<string, unknown>;
+  if (node.kind === 'video') return true;
+  return Object.values(node).some(v => v && typeof v === 'object' && showsVideo(v));
+}
+
+/**
+ * Whether a phase ends when its video does: it shows one, is not looped, has no duration of
+ * its own, and does not wait for an answer.
+ */
+export function endsWithVideo(phase: { durationMs?: unknown; awaitsResponse?: boolean; display?: unknown }): boolean {
+  if (phase.durationMs !== undefined || phase.awaitsResponse) return false;
+  if (!showsVideo(phase.display)) return false;
+  const looped = JSON.stringify(phase.display ?? null).includes('"loop":true');
+  return !looped;
+}
