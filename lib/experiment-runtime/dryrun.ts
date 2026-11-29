@@ -15,6 +15,7 @@
 import type { CorrectRule, Display, ExperimentDefinition, ResponseSpec, ResponseStep, TrialDesign } from './schema';
 import type { Trial } from './trials';
 import { buildTrials, correctRuleFor, lookup, planStages, resolve, seededRandom } from './trials';
+import { towerProblem } from './towers';
 
 export interface DryRunIssue {
   severity: 'error' | 'warning';
@@ -208,6 +209,14 @@ function checkTrial(design: TrialDesign, stage: string, trial: Trial, practice: 
   // The response the participant will see on this trial.
   const steps = stepsFor(design, trial);
   for (const step of steps) {
+    // A tower puzzle drawn from a pool is a different problem on every trial; each one must
+    // be playable and solvable, or that trial can never end.
+    if (step.kind === 'towers') {
+      const start = typeof step.start === 'string' ? resolve(step.start, values) : step.start;
+      const goal = typeof step.goal === 'string' ? resolve(step.goal, values) : step.goal;
+      const problem = towerProblem(start, goal, step.capacity, step.rule === 'any' ? 'any' : 'hanoi');
+      if (problem) add('error', `towers:${where}:${problem}`, `${where}: the tower puzzle on some trials, e.g. ${describe(trial)}: ${problem}`);
+    }
     if (step.kind === 'choice' || step.kind === 'multiSelect') {
       if ((step as { optionsFrom?: unknown }).optionsFrom) continue;
       for (const option of step.options ?? []) {

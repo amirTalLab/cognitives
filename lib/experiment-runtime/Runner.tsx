@@ -28,6 +28,7 @@ import {
 } from './playthrough';
 import { saveTrial } from './store';
 import { trackMeasures, type PointerSample } from './mouse';
+import { TowersInput, type AnswerExtra } from './TowersInput';
 
 /** One completed trial, ready to be stored. */
 export interface TrialRow {
@@ -856,7 +857,14 @@ export function Runner({
         )}
 
         {showResponse && step && !awaitingStart && (
-          <ResponseView step={step} values={values} rtl={rtl} onAnswer={answer} highlight={retryHint}
+          <ResponseView step={step} values={values} rtl={rtl} highlight={retryHint}
+            onAnswer={(value, extra) => {
+              // An answer control that measures more than its answer — a tower puzzle's moves
+              // — adds columns, and may say whether it was right, as a custom display does.
+              if (extra?.data) sandboxPayload.current = { ...sandboxPayload.current, ...extra.data };
+              if (extra && typeof extra.correct === 'boolean') reportedCorrect.current = extra.correct;
+              answer(value);
+            }}
             deadlineMs={typedStep(step)
               ? Number(resolve(phase.timeoutMs, values) ?? 0) || undefined
               : undefined} />
@@ -923,7 +931,7 @@ function ResponseView({ step, values, rtl, onAnswer, highlight, deadlineMs }: {
   step: ResponseStep;
   values: Record<string, unknown>;
   rtl: boolean;
-  onAnswer: (value: string) => void;
+  onAnswer: (value: string, extra?: AnswerExtra) => void;
   /** Marks the correct option while practice waits for it to be pressed. */
   highlight?: string | null;
   /** For a typed answer: submit whatever has been entered after this long. */
@@ -953,6 +961,10 @@ function ResponseView({ step, values, rtl, onAnswer, highlight, deadlineMs }: {
     }
     return step.options ?? [];
   })();
+
+  if (step.kind === 'towers') {
+    return <TowersInput step={step} values={values} rtl={rtl} onAnswer={onAnswer} />;
+  }
 
   if (step.kind === 'multiSelect') {
     return <MultiSelectInput options={options} rtl={rtl} values={values} onAnswer={onAnswer} />;

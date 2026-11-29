@@ -46,7 +46,7 @@ export type Bound<T> = T | `{${string}}`;
  * DRM's "SLEEP" with its ten words and its critical lure. A stage group then draws one such
  * list per repetition and its blocks draw their trials from inside it.
  */
-export type PoolItem = Record<string, string | number | boolean | PoolItem[]>;
+export type PoolItem = Record<string, string | number | boolean | PoolItem[] | number[][]>;
 
 // ─── Factors ──────────────────────────────────────────────────────────────────
 
@@ -806,6 +806,34 @@ export type ResponseSpec =
    * whole prompt in a circles task — an empty square would be a different test.
    */
   | { kind: 'drawing'; width?: number; height?: number; guide?: 'circle' | 'none' }
+  /**
+   * A TOWER PUZZLE to solve — Tower of Hanoi or Tower of London (planning, executive
+   * function). Pegs hold pieces, each peg listed BOTTOM FIRST: `"start": [[3,2,1],[],[]]` is
+   * three disks on the first peg, largest at the bottom. The participant taps a peg to lift
+   * its top piece and another to put it down; the goal is shown above the whole time; the
+   * answer goes in by itself when the pegs match `goal`.
+   *
+   * `rule: "hanoi"` (default) — disks by size, never a larger on a smaller. `rule: "any"` —
+   * London: coloured balls in any order (1, 2, 3 = red, blue, green unless `colors` says
+   * otherwise), with pegs of different heights: `"capacity": [3, 2, 1]`. `maxMoves` ends an
+   * unsolved attempt. `start`/`goal` may be references to a pool item's lists, so each trial
+   * is a different problem: `"start": "{problem.start}"`.
+   *
+   * The fewest possible moves are computed exactly, and each row stores towers_moves,
+   * towers_minimum, towers_excess, towers_first_move_ms (planning time), towers_illegal and
+   * towers_solved. Score with `{"kind": "reported"}`: correct means solved in the minimum.
+   * Chart `measure: "mean"` of towers_excess or towers_first_move_ms by problem difficulty.
+   */
+  | {
+      kind: 'towers';
+      start: number[][] | `{${string}}`;
+      goal: number[][] | `{${string}}`;
+      rule?: 'hanoi' | 'any';
+      capacity?: number[];
+      colors?: string[];
+      maxMoves?: number;
+      showGoal?: boolean;
+    }
   /**
    * Tap WHERE: a square area, and the answer is the point tapped, as "x,y" from 0 to 1
    * (0,0 top-left). Spatial memory ("where was the dot?"), localisation, change

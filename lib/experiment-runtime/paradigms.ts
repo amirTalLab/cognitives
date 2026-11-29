@@ -511,7 +511,92 @@ export const MOUSE_TRACKING: ExperimentDefinition = {
   },
 };
 
+/**
+ * Tower of Hanoi: move the whole tower to the right-hand peg, one disk at a time, never a
+ * larger disk on a smaller one. Three disks take at least 7 moves, four at least 15; the
+ * excess over that, and the time before the first move, are the measures.
+ */
+export const TOWER_OF_HANOI: ExperimentDefinition = {
+  version: 1,
+  slug: 'exampleTowerOfHanoi',
+  title: 'Tower of Hanoi',
+  titleHe: 'מגדלי האנוי',
+  category: 'REASONING',
+  instructions: {
+    en: 'Move the whole tower to match the goal. Tap a peg to lift its top disk, then tap where to put it. Never put a larger disk on a smaller one. Plan first — use as few moves as you can.',
+    he: 'העבירו את כל המגדל כך שיתאים למטרה. הקישו על מוט כדי להרים את הדיסקית העליונה, ואז הקישו היכן להניח אותה. לעולם אל תניחו דיסקית גדולה על קטנה. תכננו קודם — השתמשו בכמה שפחות מהלכים.',
+  },
+  pools: {
+    problems: [
+      { disks: 3, start: [[3, 2, 1], [], []], goal: [[], [], [3, 2, 1]] },
+      { disks: 4, start: [[4, 3, 2, 1], [], []], goal: [[], [], [4, 3, 2, 1]] },
+    ],
+  },
+  factors: [{ name: 'problem', from: 'problems' }],
+  repetitions: 1,
+  order: 'fixed',
+  trial: {
+    phases: [{ name: 'solve', display: { kind: 'blank' }, awaitsResponse: true, startsClock: true }],
+    response: { kind: 'towers', rule: 'hanoi', start: '{problem.start}', goal: '{problem.goal}' },
+    correct: { kind: 'reported' },
+    itiMs: 800,
+  },
+  store: ['problem.disks'],
+  dashboard: {
+    charts: [
+      { kind: 'bar', title: 'Moves beyond the minimum', groupBy: 'problem.disks', measure: 'mean', of: 'towers_excess' },
+      { kind: 'bar', title: 'Planning time before the first move (ms)', groupBy: 'problem.disks', measure: 'mean', of: 'towers_first_move_ms' },
+    ],
+  },
+};
+
+/**
+ * Tower of London (Shallice 1982): rearrange three coloured balls on pegs that hold three,
+ * two and one to match the goal, in as few moves as possible. Problems need 2 to 5 moves;
+ * planning time and excess moves grow with them, which is the executive-function result.
+ */
+export const TOWER_OF_LONDON: ExperimentDefinition = {
+  version: 1,
+  slug: 'exampleTowerOfLondon',
+  title: 'Tower of London',
+  titleHe: 'מגדל לונדון',
+  category: 'REASONING',
+  instructions: {
+    en: 'Rearrange the balls to match the goal. Tap a peg to lift its top ball, then tap where to put it. The pegs hold three, two and one ball. Plan before you move — use as few moves as you can.',
+    he: 'סדרו את הכדורים כך שיתאימו למטרה. הקישו על מוט כדי להרים את הכדור העליון, ואז הקישו היכן להניח אותו. המוטות מחזיקים שלושה, שניים וכדור אחד. תכננו לפני שתזיזו — השתמשו בכמה שפחות מהלכים.',
+  },
+  pools: {
+    problems: [
+      { moves: 2, start: [[1, 2], [3], []], goal: [[], [3, 1], [2]] },
+      { moves: 2, start: [[1, 2], [3], []], goal: [[1], [2], [3]] },
+      { moves: 3, start: [[1, 2], [3], []], goal: [[2], [3, 1], []] },
+      { moves: 3, start: [[1, 2], [3], []], goal: [[1, 3], [2], []] },
+      { moves: 4, start: [[1, 2], [3], []], goal: [[3], [2, 1], []] },
+      { moves: 4, start: [[1, 2], [3], []], goal: [[2, 3], [], [1]] },
+      { moves: 5, start: [[1, 2], [3], []], goal: [[3, 1], [2], []] },
+      { moves: 5, start: [[1, 2], [3], []], goal: [[2, 1, 3], [], []] },
+    ],
+  },
+  factors: [{ name: 'problem', from: 'problems' }],
+  repetitions: 1,
+  order: 'fixed',
+  trial: {
+    phases: [{ name: 'solve', display: { kind: 'blank' }, awaitsResponse: true, startsClock: true }],
+    response: { kind: 'towers', rule: 'any', capacity: [3, 2, 1], start: '{problem.start}', goal: '{problem.goal}', maxMoves: 20 },
+    correct: { kind: 'reported' },
+    itiMs: 800,
+  },
+  store: ['problem.moves'],
+  dashboard: {
+    charts: [
+      { kind: 'line', title: 'Planning time by problem length (ms)', groupBy: 'problem.moves', measure: 'mean', of: 'towers_first_move_ms' },
+      { kind: 'bar', title: 'Solved in the minimum', groupBy: 'problem.moves', measure: 'accuracy' },
+    ],
+  },
+};
+
 export const PARADIGM_EXAMPLES: ExperimentDefinition[] = [
   TASK_SWITCHING, N_BACK, REVERSAL_LEARNING, IOWA_GAMBLING, MOTION_THRESHOLD,
   CORSI, AUDITORY_ODDBALL, GABOR_ORIENTATION, SPATIAL_MEMORY, STOP_SIGNAL, MOUSE_TRACKING,
+  TOWER_OF_HANOI, TOWER_OF_LONDON,
 ];

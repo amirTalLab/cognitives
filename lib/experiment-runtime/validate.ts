@@ -15,6 +15,7 @@
 import type { ExperimentDefinition, Factor, PoolItem, ResponseStep, Stage } from './schema';
 import { endsWithVideo, excluded, isCrossed, MAX_TRIALS, NO_RESPONSE, showsVideo } from './trials';
 import { TRACK_FIELDS } from './mouse';
+import { TOWER_FIELDS, towerProblem } from './towers';
 import { ONBOARDING_COMPONENTS, PHASE_COMPONENTS } from './component-names';
 import { SANDBOX_MAX_SCRIPT, scriptSyntaxError } from './sandbox';
 import { dryRun } from './dryrun';
@@ -502,9 +503,32 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
     if (!isStr((s as ResponseStep).kind)) bad(`Response #${i + 1}'s "kind"`, 'a string');
     const r = s as Record<string, unknown>;
     // A kind the runner does not know draws no controls, and the trial waits for ever.
-    const KINDS = ['choice', 'multiSelect', 'rating', 'slider', 'number', 'text', 'wordList', 'drawing', 'location', 'ordered', 'none'];
+    const KINDS = ['choice', 'multiSelect', 'rating', 'slider', 'number', 'text', 'wordList', 'drawing', 'location', 'ordered', 'towers', 'none'];
     if (isStr(r.kind) && !KINDS.includes(r.kind)) {
       err(`Response #${i + 1} is a "${r.kind}" response, which does not exist, so there would be no way to answer. The kinds are: ${KINDS.join(', ')}.`);
+    }
+    if (r.kind === 'towers') {
+      const rule = r.rule === undefined ? 'hanoi' : r.rule;
+      if (rule !== 'hanoi' && rule !== 'any') bad(`Response #${i + 1}'s "rule"`, '"hanoi" (disks by size) or "any" (Tower of London)');
+      const capacity = r.capacity;
+      if (capacity !== undefined && !(Array.isArray(capacity) && capacity.every(c => Number.isInteger(c) && (c as number) >= 1))) {
+        bad(`Response #${i + 1}'s "capacity"`, 'a list of whole numbers, one height per peg');
+      }
+      const ref = (v: unknown) => isStr(v) && /^\{.+\}$/.test(v);
+      if (r.start === undefined || r.goal === undefined) {
+        err(`Response #${i + 1} is a tower puzzle and needs "start" and "goal" — the pegs, each listed bottom first.`);
+      } else if (!ref(r.start) && !ref(r.goal)) {
+        // Literal puzzles are played out here; a referenced one is checked on every trial by the dry run.
+        const problem = towerProblem(r.start, r.goal, Array.isArray(capacity) ? capacity as number[] : undefined, rule === 'any' ? 'any' : 'hanoi');
+        if (problem) err(`Response #${i + 1} (tower puzzle): ${problem}`);
+      }
+      if (r.maxMoves !== undefined && !(Number.isInteger(r.maxMoves) && (r.maxMoves as number) >= 1)) {
+        bad(`Response #${i + 1}'s "maxMoves"`, 'a whole number of moves');
+      }
+      const rule0 = def.trial.correct as { kind?: string } | undefined;
+      if (rule0?.kind && rule0.kind !== 'reported' && rule0.kind !== 'none') {
+        warn(`A tower puzzle reports whether it was solved in the fewest moves; score it with {"kind": "reported"} rather than "${rule0.kind}".`);
+      }
     }
     if (r.kind === 'ordered') {
       if (!Array.isArray(r.options) || r.options.length < 2) bad(`Response #${i + 1}'s "options"`, 'at least two buttons to tap in order');
@@ -1327,8 +1351,9 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
     if (t.kind !== 'choice') err(`Phase "${t.phase}": "track" records the path to a button, so it belongs on a "choice" answer, not "${t.kind}".`);
     else if (typeof (t as { track?: unknown }).track !== 'boolean') err(`Phase "${t.phase}": "track" is true or false.`);
   }
+  const towerFields = steps.some(s => s.kind === 'towers') ? [...TOWER_FIELDS] : [];
   const trackFields = tracked.some(t => t.kind === 'choice' && (t as { track?: unknown }).track === true) ? TRACK_FIELDS : [];
-  const stored = [...available, ...def.store, ...laterAnswers, ...trackFields].map(s => s.replace(/\./g, '_'));
+  const stored = [...available, ...def.store, ...laterAnswers, ...trackFields, ...towerFields].map(s => s.replace(/\./g, '_'));
   const readable = (field: string) => stored.includes(field.replace(/\./g, '_')) || derived.has(field);
 
   // A branch with no case for some level of its factor falls back to the first one, which
@@ -1417,16 +1442,16 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
   //
   // Checked in every block, not only the first: a script in a later block that does not
   // parse fails in the middle of a class just the same.
-  issues.push(...customIssues(def.trial.phases, def.trial.correct, ''));
+  issues.push(...customIssues(def.trial.phases, def.trial.correct, '', reportsItself(def.trial.response)));
   for (const entry of def.stages ?? []) {
     const blocks = isObjLike(entry) && Array.isArray((entry as { stages?: unknown }).stages)
       ? (entry as { stages: unknown[] }).stages
       : [entry];
     for (const block of blocks) {
       if (!isObjLike(block)) continue;
-      const trial = (block as { trial?: { phases?: unknown; correct?: unknown } }).trial;
+      const trial = (block as { trial?: { phases?: unknown; correct?: unknown; response?: unknown } }).trial;
       const name = (block as { name?: unknown }).name;
-      if (trial) issues.push(...customIssues(trial.phases, trial.correct, typeof name === 'string' ? ` (block "${name}")` : ' (a later block)'));
+      if (trial) issues.push(...customIssues(trial.phases, trial.correct, typeof name === 'string' ? ` (block "${name}")` : ' (a later block)', reportsItself(trial.response)));
     }
   }
 
@@ -1917,7 +1942,12 @@ function isObjLike(v: unknown): v is Record<string, unknown> {
  * with no duration has some way to end. Whether it DRAWS the right thing is for the preview
  * and the /create smoke test, which run it.
  */
-function customIssues(phases: unknown, correct: unknown, where: string): ValidationIssue[] {
+/** Whether an answer says for itself whether it was right — a tower puzzle does. */
+function reportsItself(response: unknown): boolean {
+  return JSON.stringify(response ?? null).includes('"kind":"towers"');
+}
+
+function customIssues(phases: unknown, correct: unknown, where: string, answerReports = false): ValidationIssue[] {
   const out: ValidationIssue[] = [];
   const err = (message: string) => out.push({ severity: 'error', message });
   if (!Array.isArray(phases)) return out;
@@ -1965,7 +1995,7 @@ function customIssues(phases: unknown, correct: unknown, where: string): Validat
   const rules: unknown[] = isObjLike(correct) && isObjLike(correct.sets)
     ? Object.values(correct.sets)
     : [correct];
-  if (rules.some(r => isObjLike(r) && r.kind === 'reported') && customCount === 0) {
+  if (rules.some(r => isObjLike(r) && r.kind === 'reported') && customCount === 0 && !answerReports) {
     err(`Correctness is "reported"${where}, but no phase has a custom script to report it, so every trial would score as wrong.`);
   }
   return out;
