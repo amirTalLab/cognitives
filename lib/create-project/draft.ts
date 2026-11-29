@@ -48,6 +48,12 @@ export interface CreateDraft {
   staged: boolean;
   compileState: { ok: boolean; message: string } | null;
   finishResult: string | null;
+  /**
+   * The live experiment this draft is editing, opened from the live list; null for a new
+   * experiment. Publishing over a live slug is allowed only for this one. Absent in drafts
+   * saved before it existed, which restore as editing whatever slug they hold.
+   */
+  editing?: string | null;
 }
 
 /** Everything the wizard needs to restore, minus the bookkeeping fields. */

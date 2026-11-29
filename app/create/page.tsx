@@ -22,6 +22,7 @@ import { AssetManifest, ExperimentDefinition } from '@/lib/experiment-runtime/sc
 import { uploadAssets } from '@/lib/experiment-runtime/assets';
 import { INLINE_PDF_BYTES, MAX_PAPER_BYTES, uploadPaper } from '@/lib/create-project/paper-upload';
 import { normalizeAnalysis, normalizeSpec } from '@/lib/create-project/normalize';
+import { freeSlug, slugClash } from '@/lib/create-project/slug-clash';
 import { ValidationIssue } from '@/lib/experiment-runtime/validate';
 import { putPreview } from '@/lib/experiment-runtime/preview-store';
 import { SandboxSmokeTest, type SmokeResult } from '@/lib/experiment-runtime/CustomFrame';
@@ -226,6 +227,10 @@ export default function CreateProjectPage() {
   // experiment ends on, so an experiment is never finished — it can be changed next term.
   const [published, setPublished] = useState<EditableExperiment[]>([]);
   const [openingPublished, setOpeningPublished] = useState<string | null>(null);
+  // The live experiment opened for editing, if this is one. A new experiment must not be
+  // published over a live one: its slug comes from the model, and "stroop" would silently
+  // replace the Stroop students already use. Only the experiment being edited may be.
+  const [editing, setEditing] = useState<string | null>(null);
 
   /** Records what a stage actually cost, so the running total is measured, not guessed. */
   const meter = useCallback((stage: string, model: 'fast' | 'strong', u?: Usage) => {
@@ -292,6 +297,7 @@ export default function CreateProjectPage() {
       if (!loaded) throw new Error(`"${summary.slug}" could not be loaded. It may have been unpublished.`);
 
       setSpec(specFromDefinition(loaded));
+      setEditing(loaded.slug);
       setDefinition(loaded);
       resetSandboxCheck(loaded);
       setIssues([]);
@@ -322,7 +328,7 @@ export default function CreateProjectPage() {
 
   const draftState: DraftState = {
     stage, pdfName, pdfUrl, analysis, candidate, spec, assets, definition,
-    files, notes, problems, messages, usage, staged, compileState, finishResult,
+    files, notes, problems, messages, usage, staged, compileState, finishResult, editing,
   };
 
   useEffect(() => {
@@ -332,7 +338,7 @@ export default function CreateProjectPage() {
     writeDraft(draftState);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authed, stage, pdfName, pdfUrl, analysis, candidate, spec, assets, definition,
-      files, notes, problems, messages, usage, staged, compileState, finishResult]);
+      files, notes, problems, messages, usage, staged, compileState, finishResult, editing]);
 
   /**
    * Warns before leaving, but only while a stage is actually running.
@@ -374,6 +380,7 @@ export default function CreateProjectPage() {
     setStaged(draft.staged);
     setCompileState(draft.compileState);
     setFinishResult(draft.finishResult);
+    setEditing(draft.editing !== undefined ? draft.editing : draft.definition?.slug ?? null);
     // The preview iframe reads the definition out of sessionStorage, which a closed tab
     // empties. Without this the restored wizard would show a working preview pane pointing
     // at an experiment the runtime no longer knows about.
@@ -472,6 +479,7 @@ A compressed copy under 3.2MB works without it.`);
     // standing, instead of immediately rewriting a draft for the paper just replaced.
     setDefinition(null);
     discardDraft();
+    setEditing(null);
   }
 
   /**
@@ -500,6 +508,7 @@ A compressed copy under 3.2MB works without it.`);
 
   /** Straight to the form, no paper and no API calls. */
   function writeSpecByHand() {
+    setEditing(null);
     setError(null);
     setCandidate(null);
     setAnalysis(null);
@@ -515,6 +524,7 @@ A compressed copy under 3.2MB works without it.`);
   });
 
   const chooseCandidate = (c: Candidate) => run('Extracting the design spec…', async () => {
+    setEditing(null);
     setCandidate(c);
     const result = await postJson<Spec & { usage?: Usage }>('/api/create/spec', { ...paper(), candidate: c });
     meter('Extract spec', 'fast', result.usage);
@@ -684,6 +694,22 @@ A compressed copy under 3.2MB works without it.`);
    * as refined, not as first drafted — and an experiment that gets discarded should never
    * have left a table or a homepage entry behind.
    */
+  /**
+   * Moves the experiment to another address before it is published — for a new experiment
+   * whose slug is already taken by a live one. Nothing is rebuilt: the definition is the
+   * same with a new slug, previewed and checked again under it.
+   */
+  const moveTo = (slug: string) => {
+    setSpec(s => s && ({ ...s, slug }));
+    if (!definition) return;
+    const next = { ...definition, slug };
+    setDefinition(next);
+    putPreview(next);
+    resetSandboxCheck(next);
+    setPreviewNonce(n => n + 1);
+    setFinishResult(`Moved to /run/${slug}. Press Finish & publish to publish it there.`);
+  };
+
   const finish = () => run('Publishing…', async () => {
     const lines: string[] = [];
 
@@ -695,6 +721,13 @@ A compressed copy under 3.2MB works without it.`);
       // the real database, where students would find it — so mock mode stops here.
       if (mock) {
         setFinishResult('Mock mode — nothing was published. Switch mock mode off and build for real to publish.');
+        return;
+      }
+      // Never over a live experiment this is not an edit of: students would silently get a
+      // different experiment at the address they already use.
+      const clash = slugClash(definition.slug, published, editing);
+      if (clash) {
+        setFinishResult(`Not published — /run/${definition.slug} is already a live experiment ("${clash.title}"). Publishing there would replace it for students. Use the button below to publish this one under a free address instead.`);
         return;
       }
       // Students must never get a version whose custom display is known to fail, or one
@@ -1436,6 +1469,24 @@ A compressed copy under 3.2MB works without it.`);
                   </label>
                 ))}
               </div>
+              {(() => {
+                const clash = slugClash(spec.slug, published, editing);
+                if (!clash) return null;
+                const free = freeSlug(spec.slug, published);
+                return (
+                  <div data-testid="slug-clash" className="mt-4 p-3 rounded-lg border border-amber-400/40 bg-amber-500/10 text-sm text-amber-200">
+                    <p>
+                      <span className="font-semibold text-amber-300">/run/{spec.slug} is already live</span> — &ldquo;{clash.title}&rdquo;.
+                      Publishing a new experiment there would replace it for students. To change that one instead, open it
+                      from &ldquo;Or edit one that is already live&rdquo; on the first screen.
+                    </p>
+                    <button onClick={() => setSpec(s => s && ({ ...s, slug: free }))}
+                      className="mt-2 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-gray-900 font-semibold">
+                      Use &ldquo;{free}&rdquo; instead
+                    </button>
+                  </div>
+                );
+              })()}
             </div>
 
             {spec.fields.map(field => (
@@ -1830,6 +1881,12 @@ A compressed copy under 3.2MB works without it.`);
                 <p className="mt-4 p-3 rounded-lg bg-gray-800 border border-gray-700 text-sm text-gray-300 whitespace-pre-wrap">
                   {finishResult}
                 </p>
+              )}
+              {definition && slugClash(definition.slug, published, editing) && !busy && (
+                <button data-testid="publish-elsewhere" onClick={() => moveTo(freeSlug(definition.slug, published))}
+                  className="mt-3 px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-gray-900 font-semibold">
+                  Move it to /run/{freeSlug(definition.slug, published)}
+                </button>
               )}
             </div>
 
