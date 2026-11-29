@@ -4,7 +4,7 @@ import { specSystem, specUserText } from '@/lib/create-project/prompts';
 import { loadSkill, SKILL_PAPER } from '@/lib/create-project/skills';
 import { Candidate, Spec } from '@/lib/create-project/types';
 import { MOCK_SPEC, mockDelay, isMockMode } from '@/lib/create-project/fixtures';
-import { errorResponse, validatePdf, requireAccess } from '../_shared';
+import { errorResponse, paperFrom, requireAccess } from '../_shared';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -19,8 +19,9 @@ export async function POST(req: NextRequest) {
     const denied = await requireAccess(req);
     if (denied) return denied;
 
-    const { pdfBase64, candidate } = await req.json() as { pdfBase64: string; candidate: Candidate };
-    validatePdf(pdfBase64);
+    const body = await req.json() as { pdfBase64?: string; pdfUrl?: string; candidate: Candidate };
+    const { candidate } = body;
+    const pdfBase64 = await paperFrom(body, isMockMode(req));
     if (!candidate?.name) {
       return NextResponse.json({ error: 'No experiment was selected.' }, { status: 400 });
     }
@@ -33,6 +34,7 @@ export async function POST(req: NextRequest) {
     const { text, usage, stopReason } = await callClaude({
       model: MODEL_FAST,
       stage: 'spec',
+      retryUntil: Date.now() + 150_000,
       system: specSystem(await loadSkill(SKILL_PAPER)),
       maxTokens: 16000,
       messages: [{

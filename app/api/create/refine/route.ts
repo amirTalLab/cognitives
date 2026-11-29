@@ -80,6 +80,7 @@ export async function POST(req: NextRequest) {
       const { text, usage } = await callClaude({
         model: MODEL_STRONG,
         stage: 'refine',
+        retryUntil: started + 150_000,
         system,
         // A refine returns the prose reply AND the whole definition rewritten, so it needs at
         // least as much room as writing that definition took in the first place. At 8000 it

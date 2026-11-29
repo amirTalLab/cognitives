@@ -36,15 +36,5 @@ export function errorResponse(err: unknown): NextResponse {
   return NextResponse.json({ error: message }, { status: 500 });
 }
 
-/** Rejects a base64 PDF that is missing or too large to send to the API. */
-export function validatePdf(pdfBase64: unknown): string {
-  if (typeof pdfBase64 !== 'string' || pdfBase64.length === 0) {
-    throw new ClaudeError('No PDF was provided.', 400);
-  }
-  // base64 inflates by ~4/3; the Messages API caps documents at 32MB.
-  const bytes = (pdfBase64.length * 3) / 4;
-  if (bytes > 30 * 1024 * 1024) {
-    throw new ClaudeError('That PDF is too large (over 30MB). Try a smaller file.', 413);
-  }
-  return pdfBase64;
-}
+// The paper a request carries: in the body, or by address in storage (lib/create-project/paper.ts).
+export { validatePdf, isPaperUrl, paperFrom, PAPER_FOLDER } from '@/lib/create-project/paper';

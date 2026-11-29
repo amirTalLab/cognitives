@@ -68,6 +68,7 @@ ${fileDump}`;
     const { text, usage, stopReason } = await callClaude({
       model: MODEL_STRONG,
       stage: 'chat',
+      retryUntil: Date.now() + 150_000,
       system: repair ? repairSystem(skill) : chatSystem(skill),
       maxTokens: 24000,
       messages: history,

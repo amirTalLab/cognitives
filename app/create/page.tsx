@@ -20,6 +20,7 @@ import {
 import { verifyPassword } from '@/lib/auth';
 import { AssetManifest, ExperimentDefinition } from '@/lib/experiment-runtime/schema';
 import { uploadAssets } from '@/lib/experiment-runtime/assets';
+import { INLINE_PDF_BYTES, MAX_PAPER_BYTES, uploadPaper } from '@/lib/create-project/paper-upload';
 import { ValidationIssue } from '@/lib/experiment-runtime/validate';
 import { putPreview } from '@/lib/experiment-runtime/preview-store';
 import { SandboxSmokeTest, type SmokeResult } from '@/lib/experiment-runtime/CustomFrame';
@@ -47,7 +48,6 @@ const STAGES: { key: Stage; label: string }[] = [
 ];
 
 // Vercel caps a serverless request body at 4.5MB, and base64 inflates a file by ~33%.
-const MAX_PDF_BYTES = 3.2 * 1024 * 1024;
 
 const FEASIBILITY: Record<Feasibility, { label: string; className: string; Icon: React.ElementType }> = {
   'recreatable':     { label: 'Recreatable',   className: 'text-emerald-400 border-emerald-400/40 bg-emerald-400/10', Icon: Check },
@@ -167,6 +167,11 @@ export default function CreateProjectPage() {
 
   const [pdfName, setPdfName] = useState('');
   const [pdfBase64, setPdfBase64] = useState('');
+  // A paper too large to send in a request body is in storage instead; this is its address.
+  const [pdfUrl, setPdfUrl] = useState('');
+  const hasPaper = !!pdfBase64 || !!pdfUrl;
+  /** What the analyze and spec steps are sent: the paper itself, or where it was put. */
+  const paper = () => (pdfUrl ? { pdfUrl } : { pdfBase64 });
   const [analysis, setAnalysis] = useState<AnalyzeResponse | null>(null);
   const [candidate, setCandidate] = useState<Candidate | null>(null);
   const [spec, setSpec] = useState<Spec | null>(null);
@@ -315,7 +320,7 @@ export default function CreateProjectPage() {
   }, [authed]);
 
   const draftState: DraftState = {
-    stage, pdfName, analysis, candidate, spec, assets, definition,
+    stage, pdfName, pdfUrl, analysis, candidate, spec, assets, definition,
     files, notes, problems, messages, usage, staged, compileState, finishResult,
   };
 
@@ -325,7 +330,7 @@ export default function CreateProjectPage() {
     if (!authed || !worthSaving(draftState)) return;
     writeDraft(draftState);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authed, stage, pdfName, analysis, candidate, spec, assets, definition,
+  }, [authed, stage, pdfName, pdfUrl, analysis, candidate, spec, assets, definition,
       files, notes, problems, messages, usage, staged, compileState, finishResult]);
 
   /**
@@ -352,6 +357,7 @@ export default function CreateProjectPage() {
   function restoreDraft(draft: CreateDraft) {
     setStage(draft.stage);
     setPdfName(draft.pdfName);
+    setPdfUrl(draft.pdfUrl ?? '');
     setAnalysis(draft.analysis);
     setCandidate(draft.candidate);
     setSpec(draft.spec);
@@ -423,13 +429,32 @@ export default function CreateProjectPage() {
       setError('Please choose a PDF file.');
       return;
     }
-    if (file.size > MAX_PDF_BYTES) {
-      setError(`That PDF is ${(file.size / 1024 / 1024).toFixed(1)}MB. The limit is 3.2MB — try a smaller or compressed copy.`);
+    const mb = (file.size / 1024 / 1024).toFixed(1);
+    if (file.size > MAX_PAPER_BYTES) {
+      setError(`That PDF is ${mb}MB. The limit is 30MB — try a smaller or compressed copy.`);
       return;
     }
-    const b64 = await fileToBase64(file);
+    // Small papers go in the request, as they always have. A larger one cannot (the server
+    // refuses a body over 4.5MB), so it is put in the site's storage and sent by address.
+    let b64 = '';
+    let url = '';
+    if (file.size > INLINE_PDF_BYTES) {
+      setBusy('Uploading the paper…');
+      const uploaded = await uploadPaper(file);
+      setBusy(null);
+      if ('error' in uploaded) {
+        setError(`That PDF is ${mb}MB. Papers over 3.2MB are sent through the site's file storage, and the upload did not work: ${uploaded.error}
+
+A compressed copy under 3.2MB works without it.`);
+        return;
+      }
+      url = uploaded.url;
+    } else {
+      b64 = await fileToBase64(file);
+    }
     setPdfName(file.name);
     setPdfBase64(b64);
+    setPdfUrl(url);
     if (keepWork) return;
 
     // Uploading a different paper invalidates everything downstream — including any draft
@@ -481,7 +506,7 @@ export default function CreateProjectPage() {
   }
 
   const analyze = () => run('Reading the paper…', async () => {
-    const result = await postJson<AnalyzeResponse & { usage?: Usage }>('/api/create/analyze', { pdfBase64, filename: pdfName });
+    const result = await postJson<AnalyzeResponse & { usage?: Usage }>('/api/create/analyze', { ...paper(), filename: pdfName });
     meter('Analyze paper', 'fast', result.usage);
     setAnalysis(result);
     setStage('select');
@@ -489,7 +514,7 @@ export default function CreateProjectPage() {
 
   const chooseCandidate = (c: Candidate) => run('Extracting the design spec…', async () => {
     setCandidate(c);
-    const result = await postJson<Spec & { usage?: Usage }>('/api/create/spec', { pdfBase64, candidate: c });
+    const result = await postJson<Spec & { usage?: Usage }>('/api/create/spec', { ...paper(), candidate: c });
     meter('Extract spec', 'fast', result.usage);
     setSpec(result);
     setStage('spec');
@@ -1191,7 +1216,7 @@ export default function CreateProjectPage() {
                   Mock mode: {liveMock ? 'on' : 'off'}
                 </button>
               )}
-              <button onClick={analyze} disabled={!pdfBase64 || !!busy || (configured === false && !mock)} className={`${BTN_PRIMARY} ml-auto`}>
+              <button onClick={analyze} disabled={!hasPaper || !!busy || (configured === false && !mock)} className={`${BTN_PRIMARY} ml-auto`}>
                 Find experiments
               </button>
             </div>
@@ -1276,7 +1301,7 @@ export default function CreateProjectPage() {
             {/* The one gap a restored draft can have. The PDF bytes are far too large to
                 save alongside it, and extracting the spec reads the paper a second time —
                 so the file has to be handed back. Free: nothing is re-analysed. */}
-            {!pdfBase64 && (
+            {!hasPaper && (
               <div className="bg-gray-900 border border-amber-400/40 rounded-2xl p-6">
                 <div className="flex items-start gap-3 flex-wrap">
                   <FileText className="w-5 h-5 text-amber-400 flex-shrink-0 mt-0.5" />
@@ -1308,8 +1333,8 @@ export default function CreateProjectPage() {
                       <f.Icon className="w-3 h-3" />{f.label}
                     </span>
                     {selectable && (
-                      <button onClick={() => chooseCandidate(c)} disabled={!!busy || !pdfBase64}
-                        title={pdfBase64 ? undefined : 'Re-attach the paper first'}
+                      <button onClick={() => chooseCandidate(c)} disabled={!!busy || !hasPaper}
+                        title={hasPaper ? undefined : 'Re-attach the paper first'}
                         className={`${BTN_PRIMARY} ml-auto`}>
                         Build this one
                       </button>

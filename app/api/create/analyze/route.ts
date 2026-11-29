@@ -4,7 +4,7 @@ import { analyzeSystem, ANALYZE_USER_TEXT } from '@/lib/create-project/prompts';
 import { loadSkill, SKILL_PAPER } from '@/lib/create-project/skills';
 import { AnalyzeResponse } from '@/lib/create-project/types';
 import { MOCK_ANALYSIS, MOCK_ANALYSIS_EMPTY, mockDelay, isMockMode } from '@/lib/create-project/fixtures';
-import { errorResponse, validatePdf, requireAccess } from '../_shared';
+import { errorResponse, paperFrom, requireAccess } from '../_shared';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -20,8 +20,9 @@ export async function POST(req: NextRequest) {
     const denied = await requireAccess(req);
     if (denied) return denied;
 
-    const { pdfBase64, filename } = await req.json() as { pdfBase64: string; filename?: string };
-    validatePdf(pdfBase64);
+    const body = await req.json() as { pdfBase64?: string; pdfUrl?: string; filename?: string };
+    const { filename } = body;
+    const pdfBase64 = await paperFrom(body, isMockMode(req));
 
     if (isMockMode(req)) {
       await mockDelay();
@@ -35,6 +36,8 @@ export async function POST(req: NextRequest) {
     const { text, usage, stopReason } = await callClaude({
       model: MODEL_FAST,
       stage: 'analyze',
+      // Single call: retries may start while there is clearly time left to finish one.
+      retryUntil: Date.now() + 150_000,
       system: analyzeSystem(await loadSkill(SKILL_PAPER)),
       maxTokens: 16000,
       messages: [{

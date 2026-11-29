@@ -130,6 +130,12 @@ export async function callClaude(opts: {
   maxTokens: number;
   /** Names the recording slot for this call. Omitted, the call is never recorded. */
   stage?: string;
+  /**
+   * No retry starts after this moment (ms since epoch). A route has a hard limit — Vercel
+   * kills it at 300s — and a retry begun too late is killed with everything lost, where
+   * giving up lets the route return what it has. Omitted: retries are always allowed.
+   */
+  retryUntil?: number;
 }): Promise<ClaudeResult> {
   if (opts.stage && devToolsEnabled() && process.env.CREATE_REPLAY === '1') {
     const recorded = await loadRecording(opts.stage);
@@ -176,8 +182,13 @@ export async function callClaude(opts: {
   // Generation is the most expensive call in the pipeline; losing one to a momentary 529
   // means paying for it twice. Retry the transient statuses with backoff.
   let lastError: ClaudeError | null = null;
+  const mayRetry = (attempt: number) => attempt < MAX_ATTEMPTS && (opts.retryUntil === undefined || Date.now() < opts.retryUntil);
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-    const res = await fetch(API_URL, {
+    // The request itself can fail before any answer — a dropped connection, a DNS blip on
+    // the server. That is as transient as a 503 and is retried the same way.
+    let res: Response;
+    try {
+      res = await fetch(API_URL, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -191,10 +202,30 @@ export async function callClaude(opts: {
           : {}),
       },
       body,
-    });
+      });
+    } catch (err) {
+      lastError = new ClaudeError(`Could not reach the Anthropic API (${err instanceof Error ? err.message : 'network error'}). Try again.`, 502);
+      if (!mayRetry(attempt)) throw lastError;
+      await sleep(1000 * 2 ** (attempt - 1));
+      continue;
+    }
 
     if (res.ok && res.body) {
-      const result = await readTextStream(res.body);
+      // The answer streams for up to minutes, and can fail partway: the API reports an
+      // overload or an internal error inside the stream, or the connection drops. Those are
+      // retried like the same failures arriving as a status. A reply that is only cut short
+      // by its token limit is not an error here — the routes decide what to do with it.
+      let result: ClaudeResult;
+      try {
+        result = await readTextStream(res.body);
+      } catch (err) {
+        lastError = err instanceof ClaudeError
+          ? err
+          : new ClaudeError(`The connection to the Anthropic API dropped mid-answer (${err instanceof Error ? err.message : 'stream error'}). Try again.`, 502);
+        if (!RETRY_STATUSES.has(lastError.status) || !mayRetry(attempt)) throw lastError;
+        await sleep(1000 * 2 ** (attempt - 1));
+        continue;
+      }
 
       // Recorded before the checks below, so a reply that FAILED becomes a fixture too —
       // those are the most valuable ones to replay.
@@ -218,7 +249,7 @@ export async function callClaude(opts: {
 
     const detail = await res.text().catch(() => '');
     lastError = new ClaudeError(`Anthropic API error (${res.status}): ${detail.slice(0, 500)}`, res.status);
-    if (!RETRY_STATUSES.has(res.status) || attempt === MAX_ATTEMPTS) throw lastError;
+    if (!RETRY_STATUSES.has(res.status) || !mayRetry(attempt)) throw lastError;
     await sleep(1000 * 2 ** (attempt - 1)); // 1s, 2s
   }
 
@@ -266,7 +297,15 @@ export async function readTextStream(body: ReadableStream<Uint8Array>): Promise<
           if (evt.type === 'content_block_delta' && evt.delta?.type === 'text_delta') {
             text += evt.delta.text;
           } else if (evt.type === 'error') {
-            throw new ClaudeError(`Anthropic stream error: ${evt.error?.message ?? 'unknown'}`);
+            // The status says whether it is worth another go: an overload or an internal
+            // error is (callClaude retries those), a malformed request is not.
+            const kind = String(evt.error?.type ?? '');
+            const status = kind === 'overloaded_error' ? 529
+              : kind === 'api_error' ? 500
+                : kind === 'rate_limit_error' ? 429
+                  : kind === 'invalid_request_error' ? 400
+                    : 520;
+            throw new ClaudeError(`Anthropic stream error (${kind || 'unknown'}): ${evt.error?.message ?? 'unknown'}`, status);
           }
           // Input counts arrive once on message_start. message_delta then carries the
           // running output total — so these are assignments, not sums; adding them would

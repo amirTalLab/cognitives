@@ -29,6 +29,12 @@ export interface CreateDraft {
   stage: Stage;
   /** Kept so the re-attach prompt can name the file that is missing. */
   pdfName: string;
+  /**
+   * Where a large paper was put in storage. Unlike the paper's bytes this is small enough to
+   * keep, so a restored draft of a large paper needs nothing re-attached. Optional: drafts
+   * saved before it existed restore as they did.
+   */
+  pdfUrl?: string;
   analysis: AnalyzeResponse | null;
   candidate: Candidate | null;
   spec: Spec | null;
