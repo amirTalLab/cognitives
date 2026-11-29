@@ -21,6 +21,7 @@ import { verifyPassword } from '@/lib/auth';
 import { AssetManifest, ExperimentDefinition } from '@/lib/experiment-runtime/schema';
 import { uploadAssets } from '@/lib/experiment-runtime/assets';
 import { INLINE_PDF_BYTES, MAX_PAPER_BYTES, uploadPaper } from '@/lib/create-project/paper-upload';
+import { normalizeAnalysis, normalizeSpec } from '@/lib/create-project/normalize';
 import { ValidationIssue } from '@/lib/experiment-runtime/validate';
 import { putPreview } from '@/lib/experiment-runtime/preview-store';
 import { SandboxSmokeTest, type SmokeResult } from '@/lib/experiment-runtime/CustomFrame';
@@ -358,9 +359,10 @@ export default function CreateProjectPage() {
     setStage(draft.stage);
     setPdfName(draft.pdfName);
     setPdfUrl(draft.pdfUrl ?? '');
-    setAnalysis(draft.analysis);
+    // Normalised again: a draft may have been saved by an older version of this page.
+    setAnalysis(draft.analysis ? normalizeAnalysis(draft.analysis) : null);
     setCandidate(draft.candidate);
-    setSpec(draft.spec);
+    setSpec(draft.spec ? normalizeSpec(draft.spec) : null);
     setAssets(draft.assets);
     setDefinition(draft.definition);
     if (draft.definition) resetSandboxCheck(draft.definition);

@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { callClaude, parseJson, MODEL_FAST, CACHE, ClaudeError } from '@/lib/create-project/anthropic';
 import { specSystem, specUserText } from '@/lib/create-project/prompts';
 import { loadSkill, SKILL_PAPER } from '@/lib/create-project/skills';
-import { Candidate, Spec } from '@/lib/create-project/types';
+import { Candidate } from '@/lib/create-project/types';
+import { normalizeSpec } from '@/lib/create-project/normalize';
 import { MOCK_SPEC, mockDelay, isMockMode } from '@/lib/create-project/fixtures';
 import { errorResponse, paperFrom, requireAccess } from '../_shared';
 
@@ -57,7 +58,8 @@ export async function POST(req: NextRequest) {
     // Always a definition: what the standard displays cannot show becomes a custom display.
     // A model that still answers "code" out of habit must not send the live site down the
     // generated-pages path, which cannot finish there.
-    return NextResponse.json({ ...parseJson<Spec>(text), buildTarget: 'definition', usage, stopReason });
+    // Made whole before it is sent: the form maps over the fields directly.
+    return NextResponse.json({ ...normalizeSpec(parseJson<unknown>(text)), buildTarget: 'definition', usage, stopReason });
   } catch (err) {
     return errorResponse(err);
   }

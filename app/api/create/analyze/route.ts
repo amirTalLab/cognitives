@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { callClaude, parseJson, MODEL_FAST, CACHE, ClaudeError } from '@/lib/create-project/anthropic';
 import { analyzeSystem, ANALYZE_USER_TEXT } from '@/lib/create-project/prompts';
 import { loadSkill, SKILL_PAPER } from '@/lib/create-project/skills';
-import { AnalyzeResponse } from '@/lib/create-project/types';
+import { normalizeAnalysis } from '@/lib/create-project/normalize';
 import { MOCK_ANALYSIS, MOCK_ANALYSIS_EMPTY, mockDelay, isMockMode } from '@/lib/create-project/fixtures';
 import { errorResponse, paperFrom, requireAccess } from '../_shared';
 
@@ -56,7 +56,8 @@ export async function POST(req: NextRequest) {
         'The list of experiments ran out of output room. The paper is unusually long or describes very many studies; try a shorter paper.',
       );
     }
-    return NextResponse.json({ ...parseJson<AnalyzeResponse>(text), usage, stopReason });
+    // Made whole before it is sent: the page maps over the list directly.
+    return NextResponse.json({ ...normalizeAnalysis(parseJson<unknown>(text)), usage, stopReason });
   } catch (err) {
     return errorResponse(err);
   }
