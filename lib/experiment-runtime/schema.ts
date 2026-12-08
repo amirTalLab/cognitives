@@ -129,6 +129,18 @@ export interface Factor {
    */
   schedule?: { count?: number; value: string | number | boolean }[];
   /**
+   * With `levels`: the value stays on the first level until the participant has been right
+   * this many times IN A ROW, then silently moves to the next (and round again after the
+   * last). The rule changes because of how they are doing, not at a fixed trial.
+   *
+   * The Wisconsin Card Sorting Test is the case: sort by colour until ten in a row are right,
+   * then by shape, then by number — `{ "name": "rule", "levels": ["color", "shape", "number"],
+   * "switchAfter": 10 }` — scored with a `by`/`sets` correctness rule keyed on it. Each row
+   * then also stores `categories_completed` (switches so far) and `perseverative`: a wrong
+   * answer that would have been right under the PREVIOUS rule, the measure of the task.
+   */
+  switchAfter?: number;
+  /**
    * Compares another factor with the PREVIOUS trial: `same` when it repeats, `different`
    * when it changes, `first` (default "first") on the opening trial.
    *

@@ -648,8 +648,102 @@ export const SELF_PACED_READING: ExperimentDefinition = {
   },
 };
 
+/**
+ * The Wisconsin Card Sorting Test, in Nelson's modified form: sort each card onto one of four
+ * key cards — by colour, shape or number, the rule never said. "Right"/"Wrong" is the only
+ * clue, and after six right in a row the rule silently changes. Every card matches a
+ * different key card on each dimension, so each sort shows which rule was followed, and a
+ * wrong sort that follows the OLD rule is a perseverative error — the measure. (Six in a row
+ * rather than the clinical ten, to fit a class.)
+ */
+export const CARD_SORTING: ExperimentDefinition = {
+  version: 1,
+  slug: 'exampleCardSorting',
+  title: 'Wisconsin Card Sorting',
+  titleHe: 'מיון קלפים של ויסקונסין',
+  category: 'REASONING',
+  instructions: {
+    en: 'Match each card to one of the four cards below. You will not be told the rule — only whether each match is right or wrong. The rule may change; when it does, find the new one.',
+    he: 'התאימו כל קלף לאחד מארבעת הקלפים למטה. לא נגיד לכם מה הכלל — רק אם כל התאמה נכונה או לא. הכלל עשוי להשתנות; כשזה קורה, מצאו את הכלל החדש.',
+  },
+  pools: {
+    cards: [
+      { color: 'red', shape: 'star', number: 3, icons: '★★★', hex: '#ef4444', byColor: 'k1', byShape: 'k2', byNumber: 'k3' },
+      { color: 'red', shape: 'star', number: 4, icons: '★★★★', hex: '#ef4444', byColor: 'k1', byShape: 'k2', byNumber: 'k4' },
+      { color: 'red', shape: 'cross', number: 2, icons: '✚✚', hex: '#ef4444', byColor: 'k1', byShape: 'k3', byNumber: 'k2' },
+      { color: 'red', shape: 'cross', number: 4, icons: '✚✚✚✚', hex: '#ef4444', byColor: 'k1', byShape: 'k3', byNumber: 'k4' },
+      { color: 'red', shape: 'circle', number: 2, icons: '●●', hex: '#ef4444', byColor: 'k1', byShape: 'k4', byNumber: 'k2' },
+      { color: 'red', shape: 'circle', number: 3, icons: '●●●', hex: '#ef4444', byColor: 'k1', byShape: 'k4', byNumber: 'k3' },
+      { color: 'green', shape: 'triangle', number: 3, icons: '▲▲▲', hex: '#22c55e', byColor: 'k2', byShape: 'k1', byNumber: 'k3' },
+      { color: 'green', shape: 'triangle', number: 4, icons: '▲▲▲▲', hex: '#22c55e', byColor: 'k2', byShape: 'k1', byNumber: 'k4' },
+      { color: 'green', shape: 'cross', number: 1, icons: '✚', hex: '#22c55e', byColor: 'k2', byShape: 'k3', byNumber: 'k1' },
+      { color: 'green', shape: 'cross', number: 4, icons: '✚✚✚✚', hex: '#22c55e', byColor: 'k2', byShape: 'k3', byNumber: 'k4' },
+      { color: 'green', shape: 'circle', number: 1, icons: '●', hex: '#22c55e', byColor: 'k2', byShape: 'k4', byNumber: 'k1' },
+      { color: 'green', shape: 'circle', number: 3, icons: '●●●', hex: '#22c55e', byColor: 'k2', byShape: 'k4', byNumber: 'k3' },
+      { color: 'yellow', shape: 'triangle', number: 2, icons: '▲▲', hex: '#eab308', byColor: 'k3', byShape: 'k1', byNumber: 'k2' },
+      { color: 'yellow', shape: 'triangle', number: 4, icons: '▲▲▲▲', hex: '#eab308', byColor: 'k3', byShape: 'k1', byNumber: 'k4' },
+      { color: 'yellow', shape: 'star', number: 1, icons: '★', hex: '#eab308', byColor: 'k3', byShape: 'k2', byNumber: 'k1' },
+      { color: 'yellow', shape: 'star', number: 4, icons: '★★★★', hex: '#eab308', byColor: 'k3', byShape: 'k2', byNumber: 'k4' },
+      { color: 'yellow', shape: 'circle', number: 1, icons: '●', hex: '#eab308', byColor: 'k3', byShape: 'k4', byNumber: 'k1' },
+      { color: 'yellow', shape: 'circle', number: 2, icons: '●●', hex: '#eab308', byColor: 'k3', byShape: 'k4', byNumber: 'k2' },
+      { color: 'blue', shape: 'triangle', number: 2, icons: '▲▲', hex: '#3b82f6', byColor: 'k4', byShape: 'k1', byNumber: 'k2' },
+      { color: 'blue', shape: 'triangle', number: 3, icons: '▲▲▲', hex: '#3b82f6', byColor: 'k4', byShape: 'k1', byNumber: 'k3' },
+      { color: 'blue', shape: 'star', number: 1, icons: '★', hex: '#3b82f6', byColor: 'k4', byShape: 'k2', byNumber: 'k1' },
+      { color: 'blue', shape: 'star', number: 3, icons: '★★★', hex: '#3b82f6', byColor: 'k4', byShape: 'k2', byNumber: 'k3' },
+      { color: 'blue', shape: 'cross', number: 1, icons: '✚', hex: '#3b82f6', byColor: 'k4', byShape: 'k3', byNumber: 'k1' },
+      { color: 'blue', shape: 'cross', number: 2, icons: '✚✚', hex: '#3b82f6', byColor: 'k4', byShape: 'k3', byNumber: 'k2' },
+    ],
+  },
+  factors: [
+    { name: 'card', from: 'cards' },
+    { name: 'rule', levels: ['color', 'shape', 'number'], switchAfter: 6 },
+  ],
+  repetitions: 2,
+  trial: {
+    phases: [
+      {
+        name: 'sort',
+        display: { kind: 'frame', color: '#9ca3af', content: { kind: 'text', text: '{card.icons}', color: '{card.hex}', size: 44 } },
+        awaitsResponse: true,
+        startsClock: true,
+      },
+    ],
+    response: {
+      kind: 'choice',
+      options: [
+        { value: 'k1', label: '1', display: { kind: 'text', text: '▲', color: '#ef4444', size: 28 } },
+        { value: 'k2', label: '2', display: { kind: 'text', text: '★★', color: '#22c55e', size: 28 } },
+        { value: 'k3', label: '3', display: { kind: 'text', text: '✚✚✚', color: '#eab308', size: 28 } },
+        { value: 'k4', label: '4', display: { kind: 'text', text: '●●●●', color: '#3b82f6', size: 28 } },
+      ],
+    },
+    correct: {
+      by: 'rule',
+      sets: {
+        color: { kind: 'matchesFactor', factor: 'card.byColor' },
+        shape: { kind: 'matchesFactor', factor: 'card.byShape' },
+        number: { kind: 'matchesFactor', factor: 'card.byNumber' },
+      },
+    },
+    feedback: {
+      durationMs: 700,
+      inMain: true,
+      correct: { en: 'Right', he: 'נכון' },
+      incorrect: { en: 'Wrong', he: 'לא נכון' },
+    },
+    itiMs: 400,
+  },
+  store: ['rule', 'card.color', 'card.shape', 'card.number'],
+  dashboard: {
+    charts: [
+      { kind: 'bar', title: 'Accuracy under each rule', groupBy: 'rule', measure: 'accuracy' },
+      { kind: 'bar', title: 'Errors that followed the old rule (perseverative)', groupBy: 'perseverative', measure: 'count', filter: { is_correct: false } },
+    ],
+  },
+};
+
 export const PARADIGM_EXAMPLES: ExperimentDefinition[] = [
   TASK_SWITCHING, N_BACK, REVERSAL_LEARNING, IOWA_GAMBLING, MOTION_THRESHOLD,
   CORSI, AUDITORY_ODDBALL, GABOR_ORIENTATION, SPATIAL_MEMORY, STOP_SIGNAL, MOUSE_TRACKING,
-  TOWER_OF_HANOI, TOWER_OF_LONDON, SELF_PACED_READING,
+  TOWER_OF_HANOI, TOWER_OF_LONDON, SELF_PACED_READING, CARD_SORTING,
 ];

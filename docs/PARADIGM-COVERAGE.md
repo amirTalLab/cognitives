@@ -224,6 +224,7 @@ Paradigms the original scoring did not include, added since because lecturers br
 
 | Paradigm | Built with |
 |---|---|
+| Wisconsin Card Sorting Test | a factor with `switchAfter` (the rule changes after N right in a row) + scoring by the rule in force; perseverative errors and categories completed stored — `CARD_SORTING` |
 | Self-paced reading (garden paths, ambiguity, agreement) | the `reading` answer: a moving window, every segment timed, the critical one stored — `SELF_PACED_READING` |
 
 ## The number

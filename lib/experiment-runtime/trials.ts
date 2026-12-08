@@ -166,7 +166,7 @@ function levelsOf(
  * place in the sequence or a fresh draw — none of them multiplies the number of trials.
  */
 export function isCrossed(f: Factor): boolean {
-  return !f.counterbalance && !f.derivedFrom && !f.weights && !f.schedule && !f.previous && !f.nBack && !f.staircase;
+  return !f.counterbalance && !f.derivedFrom && !f.weights && !f.schedule && !f.previous && !f.nBack && !f.staircase && !f.switchAfter;
 }
 
 /** A factor whose value depends on the trials before it, so it is set once the order is fixed. */
@@ -313,6 +313,7 @@ export function buildTrials(
   const drawn = def.factors.filter(f => f.weights && f.levels && !f.derivedFrom);
   const timed = def.factors.filter(f => f.schedule && !f.derivedFrom);
   const adaptive = def.factors.filter(f => f.staircase && !f.derivedFrom);
+  const switching = def.factors.filter(f => f.switchAfter && f.levels?.length && !f.derivedFrom);
 
   let rows = cross(crossed, def.pools, rng, context);
 
@@ -356,6 +357,10 @@ export function buildTrials(
   // The starting level; the runner moves it as answers come in.
   for (const factor of adaptive) {
     rows = rows.map(row => ({ ...row, [factor.name]: factor.staircase!.start }));
+  }
+  // The first rule; the runner moves on after enough right answers in a row.
+  for (const factor of switching) {
+    rows = rows.map(row => ({ ...row, [factor.name]: factor.levels![0] }));
   }
 
   // Derived factors are computed last, since they read the values chosen above — including

@@ -153,6 +153,13 @@ export function Runner({
   // Adaptive staircases: each one's current level and how many right or wrong answers in a
   // row have been given since it last moved. Per block, so practice and every block start
   // again from `start`.
+  // Rules that change after enough right answers in a row (`switchAfter`): where each is,
+  // the run so far, the rule before it (for perseverative errors) and how many have changed.
+  const switches = useRef<Record<string, { index: number; run: number; previous?: string | number | boolean; completed: number }>>(
+    Object.fromEntries(design.factors
+      .filter(fac => fac.switchAfter && fac.levels?.length)
+      .map(fac => [fac.name, { index: 0, run: 0, completed: 0 }])),
+  );
   const stairs = useRef<Record<string, { level: number; right: number; wrong: number }>>(
     Object.fromEntries(design.factors
       .filter(fac => fac.staircase && typeof fac.staircase.start === 'number')
@@ -276,9 +283,13 @@ export function Runner({
       // The next trial runs at wherever each staircase has got to. Written into the trial
       // itself, so its display, its scoring and its stored row all see the same level.
       const upcoming = trials[trialIdx + 1];
-      if (upcoming && Object.keys(stairs.current).length) {
+      if (upcoming && (Object.keys(stairs.current).length || Object.keys(switches.current).length)) {
         const levels = Object.fromEntries(Object.entries(stairs.current).map(([name, st]) => [name, st.level]));
-        trials[trialIdx + 1] = { ...upcoming, values: { ...upcoming.values, ...levels } };
+        const rules = Object.fromEntries(Object.entries(switches.current).map(([name, sw]) => {
+          const fac = design.factors.find(f => f.name === name);
+          return [name, fac?.levels?.[sw.index] ?? upcoming.values[name]];
+        }));
+        trials[trialIdx + 1] = { ...upcoming, values: { ...upcoming.values, ...levels, ...rules } };
       }
       setTrialIdx(i => i + 1);
       setPhaseIdx(0);
@@ -348,6 +359,27 @@ export function Runner({
       if (!rule || !st) continue;
       stairs.current[fac.name] = stepStaircase(rule, st, correct, trial.values);
     }
+
+    // A rule that changes after enough right answers in a row. Before moving it, this trial
+    // is checked against the PREVIOUS rule: a wrong answer that would have been right there
+    // is a perseverative error, the measure of card sorting.
+    const switchPayload: Record<string, unknown> = {};
+    for (const fac of design.factors) {
+      const sw = switches.current[fac.name];
+      if (!fac.switchAfter || !fac.levels?.length || !sw) continue;
+      const perseverative = correct === false && sw.previous !== undefined && !early
+        && isCorrect(design, { ...trial, values: { ...trial.values, [fac.name]: sw.previous } }, primary) === true;
+      switchPayload.perseverative = perseverative || switchPayload.perseverative === true;
+      switchPayload.categories_completed = sw.completed;
+      if (correct === true) sw.run += 1;
+      else if (correct === false) sw.run = 0;
+      if (sw.run >= fac.switchAfter) {
+        sw.previous = fac.levels[sw.index];
+        sw.index = (sw.index + 1) % fac.levels.length;
+        sw.run = 0;
+        sw.completed += 1;
+      }
+    }
     const wasTimedOut = !early && timedOut.current;
 
     const extra: Record<string, string> = {};
@@ -377,6 +409,7 @@ export function Runner({
       } }),
       ...(stage ? { stage } : {}),
       ...(repetition !== undefined ? { repetition } : {}),
+      ...switchPayload,
       // The path to this answer, on a tracked question (mouse.ts).
       ...(trackedStep(steps) && !early ? trackMeasures(trackSamples.current, trackPointer.current) : {}),
       // A component phase can add columns of its own. Last, so it cannot quietly overwrite

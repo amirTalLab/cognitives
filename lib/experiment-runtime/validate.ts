@@ -1365,6 +1365,7 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
   const towerFields = [
     ...(steps.some(s => s.kind === 'towers') ? TOWER_FIELDS : []),
     ...(steps.some(s => s.kind === 'reading') ? READING_FIELDS : []),
+    ...(def.factors.some(f => f.switchAfter) ? ['perseverative', 'categories_completed'] : []),
   ];
   const trackFields = tracked.some(t => t.kind === 'choice' && (t as { track?: unknown }).track === true) ? TRACK_FIELDS : [];
   const stored = [...available, ...def.store, ...laterAnswers, ...trackFields, ...towerFields].map(s => s.replace(/\./g, '_'));
@@ -1519,7 +1520,7 @@ function sequenceFactorIssues(factors: Factor[], where: string): ValidationIssue
     if (!f || typeof f !== 'object') continue;
     const at = `Factor "${f.name}"${where}`;
     const raw = f as unknown as Record<string, unknown>;
-    const kinds = ['weights', 'schedule', 'previous', 'nBack', 'staircase', 'derivedFrom']
+    const kinds = ['weights', 'schedule', 'previous', 'nBack', 'staircase', 'switchAfter', 'derivedFrom']
       .filter(k => raw[k] !== undefined);
     if (kinds.length > 1) {
       err(`${at} is set more than one way (${kinds.join(', ')}). Give it exactly one.`);
@@ -1580,6 +1581,14 @@ function sequenceFactorIssues(factors: Factor[], where: string): ValidationIssue
         else if (!target.levels?.some(l => String(l) === String(nb.when))) {
           err(`${at} repeats on trials where "${nb.target}" is "${String(nb.when)}", but that is not one of its levels, so there would never be a target.`);
         }
+      }
+    }
+
+    if (f.switchAfter !== undefined) {
+      if (!(Number.isInteger(f.switchAfter) && f.switchAfter >= 1)) {
+        err(`${at}'s "switchAfter" must be a whole number of right answers in a row.`);
+      } else if (!Array.isArray(f.levels) || new Set(f.levels.map(String)).size < 2) {
+        err(`${at} switches after ${f.switchAfter} right answers, but needs at least two "levels" to switch between.`);
       }
     }
 
