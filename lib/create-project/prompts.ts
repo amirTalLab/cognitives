@@ -317,6 +317,18 @@ ${fields}${assetBlock}`;
 export const REFINE_HISTORY_MESSAGES = 12;
 export const REFINE_HISTORY_CHARS = 1500;
 
+/**
+ * What an earlier answer ACTUALLY changed, read off the definitions by the page — shown to the
+ * model beside what it said it changed, so a claim that did not happen is in front of it.
+ */
+function measured(m: ChatMessage): string {
+  if (m.role !== 'assistant') return '';
+  if (m.kept) return ' [the change was rejected; the definition stayed as it was]';
+  if (!m.changes) return '';
+  if (m.changes.length === 0) return ' [what actually changed: NOTHING]';
+  return ` [what actually changed: ${m.changes.slice(0, 8).join('; ')}]`;
+}
+
 export function refineUserText(definition: ExperimentDefinition, messages: ChatMessage[]): string {
   const request = messages[messages.length - 1];
   const earlier = messages.slice(0, -1);
@@ -324,7 +336,7 @@ export function refineUserText(definition: ExperimentDefinition, messages: ChatM
   const clip = (s: string) => (s.length > REFINE_HISTORY_CHARS ? `${s.slice(0, REFINE_HISTORY_CHARS)}… [shortened]` : s);
   const history = [
     ...(earlier.length > kept.length ? [`[${earlier.length - kept.length} earlier message(s) left out; the definition above already includes their effect]`] : []),
-    ...kept.map(m => `${m.role === 'user' ? 'Lecturer' : 'You'}: ${clip(m.content)}`),
+    ...kept.map(m => `${m.role === 'user' ? 'Lecturer' : 'You'}: ${clip(m.content)}${measured(m)}`),
   ].join('\n');
 
   return `Here is the current experiment definition:
@@ -336,6 +348,8 @@ The lecturer now asks: "${request.content}"
 Apply it and return the COMPLETE updated definition — the whole object, not a fragment. Keep the slug "${definition.slug}" unchanged. Change only what was asked; leave everything else exactly as it is.
 
 If the request cannot be expressed in the schema, return the definition unchanged and explain why in "reply".
+
+Be exact about what you did. The page compares the definition you return with the one above and shows the lecturer every change it finds, beside your reply — a change you describe but do not make is seen at once. If you could do only part of it, or none, say so in the first sentence of "reply" ("I could not …") and name the nearest thing that does work.
 
 Return a JSON object of the form { "reply": "one or two sentences on what you changed", "definition": { ... } }.`;
 }

@@ -96,6 +96,13 @@ export interface GenerateResponse {
 export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
+  /**
+   * On an answer to a change request: what ACTUALLY changed in the definition, read off the
+   * two versions (edit-guard.ts) — empty when nothing did. Absent where it was not measured.
+   */
+  changes?: string[];
+  /** On an answer: the server kept the old definition because the change would break it. */
+  kept?: boolean;
 }
 
 export interface ChatResponse {

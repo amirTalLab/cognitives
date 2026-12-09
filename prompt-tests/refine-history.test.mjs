@@ -59,3 +59,24 @@ test('the first change has no history at all', () => {
   const text = refineUserText({ slug: 'x' }, [{ role: 'user', content: 'go' }]);
   assert.ok(!text.includes('Earlier in this conversation'));
 });
+
+test('the model sees what each earlier answer ACTUALLY changed, beside what it said', () => {
+  const text = refineUserText({ slug: 'x' }, [
+    { role: 'user', content: 'make the dots faster' },
+    { role: 'assistant', content: 'Done, they are faster.', changes: [] },
+    { role: 'user', content: 'add a chart' },
+    { role: 'assistant', content: 'Added.', changes: ['Added dashboard › charts › Accuracy'] },
+    { role: 'user', content: 'make it red' },
+    { role: 'assistant', content: 'I could not make that change…', changes: [], kept: true },
+    { role: 'user', content: 'dots faster!' },
+  ]);
+  assert.ok(text.includes('You: Done, they are faster. [what actually changed: NOTHING]'));
+  assert.ok(text.includes('You: Added. [what actually changed: Added dashboard › charts › Accuracy]'));
+  assert.ok(text.includes('[the change was rejected; the definition stayed as it was]'));
+});
+
+test('the model is told its changes are compared with its reply, and to say "I could not"', () => {
+  const text = refineUserText({ slug: 'x' }, [{ role: 'user', content: 'go' }]);
+  assert.ok(text.includes('a change you describe but do not make is seen at once'));
+  assert.ok(text.includes('("I could not …")'));
+});

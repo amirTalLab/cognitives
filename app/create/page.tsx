@@ -23,7 +23,8 @@ import { uploadAssets } from '@/lib/experiment-runtime/assets';
 import { INLINE_PDF_BYTES, MAX_PAPER_BYTES, uploadPaper } from '@/lib/create-project/paper-upload';
 import { normalizeAnalysis, normalizeSpec } from '@/lib/create-project/normalize';
 import { freeSlug, slugClash } from '@/lib/create-project/slug-clash';
-import { ValidationIssue } from '@/lib/experiment-runtime/validate';
+import { ValidationIssue, validate } from '@/lib/experiment-runtime/validate';
+import { describeChanges, earlierAttempts, ownWords, repeatNote, STUCK_AFTER } from '@/lib/create-project/edit-guard';
 import { putPreview } from '@/lib/experiment-runtime/preview-store';
 import { SandboxSmokeTest, type SmokeResult } from '@/lib/experiment-runtime/CustomFrame';
 import { PlaythroughCheck, type PlaythroughResult } from '@/lib/experiment-runtime/PlaythroughCheck';
@@ -185,6 +186,12 @@ export default function CreateProjectPage() {
   const [notes, setNotes] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState('');
+  // Every version an edit replaced, newest last, so a change that went wrong is one press to
+  // take back — failed attempts cannot slowly wear a working experiment down. In memory only.
+  const [undoStack, setUndoStack] = useState<{ definition: ExperimentDefinition; request: string }[]>([]);
+  // A request the lecturer has already tried STUCK_AFTER times: held back, with choices,
+  // rather than sent a third time the same way (edit-guard.ts).
+  const [stuck, setStuck] = useState<{ text: string; attempts: number } | null>(null);
 
   const [staged, setStaged] = useState(false);
   const [stageResult, setStageResult] = useState<string | null>(null);
@@ -298,6 +305,8 @@ export default function CreateProjectPage() {
 
       setSpec(specFromDefinition(loaded));
       setEditing(loaded.slug);
+      setUndoStack([]);
+      setStuck(null);
       setDefinition(loaded);
       resetSandboxCheck(loaded);
       setIssues([]);
@@ -381,6 +390,8 @@ export default function CreateProjectPage() {
     setCompileState(draft.compileState);
     setFinishResult(draft.finishResult);
     setEditing(draft.editing !== undefined ? draft.editing : draft.definition?.slug ?? null);
+    setUndoStack([]);
+    setStuck(null);
     // The preview iframe reads the definition out of sessionStorage, which a closed tab
     // empties. Without this the restored wizard would show a working preview pane pointing
     // at an experiment the runtime no longer knows about.
@@ -480,6 +491,8 @@ A compressed copy under 3.2MB works without it.`);
     setDefinition(null);
     discardDraft();
     setEditing(null);
+    setUndoStack([]);
+    setStuck(null);
   }
 
   /**
@@ -509,6 +522,8 @@ A compressed copy under 3.2MB works without it.`);
   /** Straight to the form, no paper and no API calls. */
   function writeSpecByHand() {
     setEditing(null);
+    setUndoStack([]);
+    setStuck(null);
     setError(null);
     setCandidate(null);
     setAnalysis(null);
@@ -525,6 +540,8 @@ A compressed copy under 3.2MB works without it.`);
 
   const chooseCandidate = (c: Candidate) => run('Extracting the design spec…', async () => {
     setEditing(null);
+    setUndoStack([]);
+    setStuck(null);
     setCandidate(c);
     const result = await postJson<Spec & { usage?: Usage }>('/api/create/spec', { ...paper(), candidate: c });
     meter('Extract spec', 'fast', result.usage);
@@ -601,6 +618,9 @@ A compressed copy under 3.2MB works without it.`);
     }
 
     setDefinition(current);
+    // A new build: the edits of whatever was here before no longer apply to it.
+    setUndoStack([]);
+    setStuck(null);
     resetSandboxCheck(current);
     setIssues(issuesNow);
     putPreview(current);
@@ -830,12 +850,20 @@ A compressed copy under 3.2MB works without it.`);
   };
 
   const refineDefinition = (next: ChatMessage[]) => run('Applying the change…', async () => {
+    const before = definition;
     const result = await postJson<{
-      definition: ExperimentDefinition; issues: ValidationIssue[]; reply: string; usage?: Usage;
+      definition: ExperimentDefinition; issues: ValidationIssue[]; reply: string; usage?: Usage; kept?: boolean;
     }>('/api/create/refine', { definition, messages: next });
 
     meter('Refine', 'strong', result.usage);
-    setMessages([...next, { role: 'assistant', content: result.reply }]);
+    // What ACTUALLY changed, read off the two versions — shown beside the reply, and given to
+    // the model on the next turn, so "done" when nothing was done is seen at once.
+    const changes = result.kept || !before ? [] : describeChanges(before, result.definition);
+    setMessages([...next, { role: 'assistant', content: result.reply, changes, kept: result.kept === true }]);
+    if (before && changes.length > 0) {
+      const asked = ownWords(next[next.length - 1]?.content ?? '');
+      setUndoStack(stack => [...stack, { definition: before, request: asked }].slice(-20));
+    }
     setDefinition(result.definition);
     setIssues(result.issues);
     putPreview(result.definition);
@@ -929,16 +957,27 @@ A compressed copy under 3.2MB works without it.`);
     return () => window.removeEventListener('message', listen);
   }, []);
 
-  const sendChat = () => {
-    const text = chatInput.trim();
+  const sendChat = (opts: { force?: boolean; text?: string; extra?: string } = {}) => {
+    const text = (opts.text ?? chatInput).trim();
     if (!text) return;
+    // The same request a third time is not sent the same way: two attempts that missed say
+    // a third will too, and each costs a model call. The lecturer chooses what to do instead.
+    const attempts = definition ? earlierAttempts(messages, text) : [];
+    if (attempts.length >= STUCK_AFTER && !opts.force) {
+      setStuck({ text, attempts: attempts.length });
+      return;
+    }
+    setStuck(null);
     // What the preview itself saw goes with the request. "I can't see the dots" names the
     // symptom; the frame's own report names the cause. Without it the model can only guess.
     const recorded = [...sandboxErrors, ...playErrors];
     const seen = definition && recorded.length
       ? `\n\n[Automatic note: what the preview recorded while this was being tried:\n${recorded.map(e => `- ${e}`).join('\n')}\nFix the cause these name.]`
       : '';
-    const next: ChatMessage[] = [...messages, { role: 'user', content: text + seen }];
+    // Asked before: the model is told what its earlier attempts really changed, and to try
+    // something different — otherwise the same request gets the same mistake.
+    const again = repeatNote(attempts);
+    const next: ChatMessage[] = [...messages, { role: 'user', content: text + seen + again + (opts.extra ?? '') }];
     setMessages(next);
     setChatInput('');
     autoRepairs.current = 0;
@@ -967,6 +1006,32 @@ A compressed copy under 3.2MB works without it.`);
     });
   };
 
+
+  /** Puts back the version the last edit replaced. Free: nothing is sent anywhere. */
+  const undoLastChange = () => {
+    const last = undoStack[undoStack.length - 1];
+    if (!last || !definition || busy) return;
+    // Only ever this experiment's own earlier version: after a move to another address, or
+    // anything else that changed which experiment this is, the history no longer applies.
+    if (last.definition.slug !== definition.slug) { setUndoStack([]); return; }
+    const changes = describeChanges(definition, last.definition);
+    setUndoStack(stack => stack.slice(0, -1));
+    setDefinition(last.definition);
+    putPreview(last.definition);
+    setPreviewNonce(n => n + 1);
+    const issuesNow = validate(last.definition);
+    setIssues(issuesNow);
+    const left = issuesNow.filter(i => i.severity === 'error').map(i => i.message);
+    setProblems(left);
+    if (left.length === 0) setCompileState({ ok: true, message: 'Valid and ready to run.' });
+    resetSandboxCheck(last.definition);
+    setStuck(null);
+    setMessages(m => [...m, {
+      role: 'assistant',
+      content: `Undone — back to the version before "${last.request.slice(0, 120)}".`,
+      changes,
+    }]);
+  };
 
   const stagePreview = () => run('Staging files…', () => stageFiles(files, spec!.slug));
 
@@ -1845,9 +1910,65 @@ A compressed copy under 3.2MB works without it.`);
                         ? 'bg-purple-500/15 border border-purple-400/30 text-purple-100 ml-auto'
                         : 'bg-gray-800 border border-gray-700 text-gray-300'}`}>
                       {m.content}
+                      {/* What really changed, read off the definitions — not the reply's claim. */}
+                      {m.role === 'assistant' && m.changes && !m.kept && (
+                        m.changes.length === 0 ? (
+                          <p data-testid="edit-nochange" className="mt-2 text-amber-300 text-xs font-semibold">
+                            Nothing in the experiment changed.
+                          </p>
+                        ) : (
+                          <div data-testid="edit-changes" className="mt-2 pt-2 border-t border-gray-700 text-xs text-gray-400">
+                            <p className="font-semibold text-gray-300 mb-1">What changed:</p>
+                            <ul className="list-disc pl-4 space-y-0.5">
+                              {m.changes.map((c, k) => <li key={k}>{c}</li>)}
+                            </ul>
+                          </div>
+                        )
+                      )}
                     </div>
                   ))}
                   <div ref={chatEndRef} />
+                </div>
+              )}
+
+              {stuck && !busy && (
+                <div data-testid="edit-stuck" className="mb-4 p-4 rounded-xl border border-amber-400/40 bg-amber-500/10 text-sm text-amber-100">
+                  <p className="font-semibold text-amber-300 mb-1">
+                    This has been asked {stuck.attempts} times already, and it did not give you what you wanted.
+                  </p>
+                  <p className="text-amber-100/80 mb-3">
+                    Sending it again the same way will most likely miss again — and each try costs a model call. Instead:
+                  </p>
+                  <div className="flex gap-2 flex-wrap">
+                    {undoStack.length > 0 && (
+                      <button onClick={undoLastChange} className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-gray-900 font-semibold">
+                        Undo the last change
+                      </button>
+                    )}
+                    <button onClick={() => sendChat({ force: true, text: stuck.text, extra: '\n\n[Automatic note: the standard displays have not produced this. Build the part that is not working as a custom display (a script), as the schema describes, and keep everything else as it is.]' })}
+                      className="px-3 py-1.5 rounded-lg border border-amber-400/60 hover:bg-amber-500/20 text-amber-100">
+                      Try it as a custom display
+                    </button>
+                    <button onClick={() => sendChat({ force: true, text: stuck.text })}
+                      className="px-3 py-1.5 rounded-lg border border-gray-600 hover:border-gray-400 text-gray-300">
+                      Send it anyway
+                    </button>
+                    <button onClick={() => setStuck(null)} className="px-3 py-1.5 rounded-lg text-gray-400 hover:text-gray-200">
+                      Cancel
+                    </button>
+                  </div>
+                  <p className="text-xs text-amber-100/60 mt-3">
+                    Or describe what is still wrong in different words — what you see, and what you expected instead.
+                  </p>
+                </div>
+              )}
+
+              {undoStack.length > 0 && !busy && !stuck && (
+                <div className="mb-3">
+                  <button data-testid="edit-undo" onClick={undoLastChange}
+                    className="text-xs px-3 py-1.5 rounded-lg border border-gray-600 hover:border-purple-400 text-gray-300">
+                    Undo last change
+                  </button>
                 </div>
               )}
 
