@@ -426,7 +426,10 @@ export default function RunPage({ params }: { params: Promise<{ slug: string }> 
   }
 
   const scored = rows.filter(r => r.is_correct !== null);
-  const accuracy = scored.length ? Math.round((scored.filter(r => r.is_correct).length / scored.length) * 100) : null;
+  // Not where "correct" means something else (`correctMeans`): "100% accuracy" after the Linda
+  // problem tells a student they did not fall for it, before the class has discussed it.
+  const accuracy = scored.length && !def.correctMeans
+    ? Math.round((scored.filter(r => r.is_correct).length / scored.length) * 100) : null;
   // Trials with no timed response (a timeout, or a press that came too early) have no RT,
   // and averaging them in as zero would make the participant look impossibly fast.
   const timed = rows.filter(r => r.reaction_time_ms !== null);

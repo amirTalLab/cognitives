@@ -67,6 +67,7 @@ export function generateMockRows(def: ExperimentDefinition): ResultRow[] {
 
     for (const block of plan) {
       const design = block.design;
+      const switching = design.factors.some(f => f.switchAfter);
       const stamp: Record<string, unknown> = {
         ...(multiBlock ? { stage: block.stage } : {}),
         ...(block.repetition !== undefined ? { repetition: block.repetition } : {}),
@@ -157,27 +158,38 @@ export function generateMockRows(def: ExperimentDefinition): ResultRow[] {
           continue;
         }
 
+        // What an effect may name: the trial's values, and the BLOCK it is in. The effect of an
+        // IAT is the block — "incompatible" — and an effect keyed on `stage` never matched,
+        // so the demo IAT showed no effect at all.
+        const scope: Record<string, unknown> = {
+          ...trial.values,
+          stage: block.stage,
+          ...(block.repetition !== undefined ? { repetition: block.repetition } : {}),
+        };
         let rt = spec.baseRtMs;
         for (const effect of spec.effects ?? []) {
           // Read as a path, so an effect can name a pool field such as "trialType.validity".
-          if (String(valueAt(trial.values, effect.factor)) !== String(effect.level)) continue;
+          if (String(valueAt(scope, effect.factor)) !== String(effect.level)) continue;
           rt += (effect.rtDeltaMs ?? 0) + (effect.rtPerTrialMs ?? 0) * trial.index;
         }
 
-        const correct = rng() < chanceFor(trial.values);
+        const correct = rng() < chanceFor(scope);
         // Errors are slower than correct responses, as they are in real data.
         const jitter = (rng() - 0.5) * 260;
         const reaction = Math.max(220, Math.round(rt * speed + jitter + (correct ? 0 : 120)));
 
         // Where the right answer is to press nothing, a correct trial has no response and no
         // RT — exactly as the runner records it — so RT charts are never fed invented times.
-        const expected = expectedResponse(design, trial.values);
+        const expected = expectedResponse(design, scope);
         const withheld = correct && expected.includes(NO_RESPONSE);
 
         // A value the experiment could really have produced, so proportion charts count
         // something. Falls back to the old literals where a definition offers no fixed set —
         // free text, or options whose labels change from trial to trial.
-        const offered = responseValues(design);
+        // Options that come from the item (`optionsFrom`) are this trial's own: a mock that
+        // offered the fixed list — empty — answered with a made-up value, and a chart of what
+        // people chose came out blank.
+        const offered = itemOptions(design, trial.values) ?? responseValues(design);
         const wrongOnes = offered.filter(v => !expected.includes(v));
         const answered = correct
           ? (expected[Math.floor(rng() * expected.length)] ?? offered[Math.floor(rng() * offered.length)] ?? 'correct')
@@ -213,10 +225,10 @@ export function generateMockRows(def: ExperimentDefinition): ResultRow[] {
         // estimates are measured by the answer control itself, so a mock participant who only
         // "pressed" something left them empty — and the demo chart was blank.
         const numbers = mockNumbers({
-          def, design, spec, values: trial.values, wanted: meanFields, rng, reaction, correct,
+          def, design, spec, values: scope, wanted: meanFields, rng, reaction, correct,
           has: key => stored[key] !== undefined,
         });
-        const numeric = numericAnswer(design, trial.values, spec, rng, answered);
+        const numeric = numericAnswer(design, scope, spec, rng, answered);
         // A report scored by how many letters were right: all of them on a correct trial,
         // some on a wrong one.
         const credit = typedCredit(design, trial, '');
@@ -233,6 +245,13 @@ export function generateMockRows(def: ExperimentDefinition): ResultRow[] {
           reaction_time_ms: withheld ? null : reaction,
           ...stamp,
           ...numbers,
+          ...laterAnswers(design, rng),
+          // A rule that changes with performance (card sorting) adds two columns of its own as it
+          // runs; the demo fills them too, or the chart of perseverative errors stayed blank.
+          ...(switching ? {
+            perseverative: !correct && rng() < 0.55,
+            categories_completed: Math.min(5, Math.floor(trial.index / 12)),
+          } : {}),
           ...stored,
         });
       }
@@ -289,9 +308,11 @@ function mockNumbers(o: {
       delta += effect.deltas?.[field] ?? 0;
     }
     const given = o.spec.numbers?.[field];
+    const givenMean = given ? Number(resolve(given.mean as Bound<number>, o.values)) : NaN;
     let value: number;
-    if (given) {
-      value = given.mean + delta + gauss(o.rng) * (given.sd ?? Math.abs(given.mean) * 0.15);
+    if (given && Number.isFinite(givenMean)) {
+      const sd = Number(resolve(given.sd as Bound<number> | undefined, o.values));
+      value = givenMean + delta + gauss(o.rng) * (Number.isFinite(sd) ? sd : Math.abs(givenMean) * 0.15);
     } else if (field === 'track_max_deviation') {
       value = Math.max(0, 0.12 + delta + (o.correct ? 0 : 0.15) + gauss(o.rng) * 0.05);
     } else if (field === 'track_x_flips') {
@@ -326,20 +347,26 @@ function numericAnswer(
   rng: () => number,
   answered: string,
 ): string | undefined {
-  const step = stepsOf(design)[0] as { kind: string; min?: unknown; max?: unknown; step?: unknown } | undefined;
+  const step = firstStepFor(design, values) as { kind: string; min?: unknown; max?: unknown; step?: unknown } | undefined;
   if (!step || (step.kind !== 'slider' && step.kind !== 'number')) return undefined;
-  const lo = Number(resolve(step.min as Bound<number>, values) ?? 0);
-  const hi = Number(resolve(step.max as Bound<number>, values) ?? 100);
-  const min = Number.isFinite(lo) ? lo : 0;
-  const max = Number.isFinite(hi) && hi > min ? hi : min + 100;
+  const hasRange = step.min !== undefined && step.max !== undefined;
+  const lo = Number(resolve(step.min as Bound<number>, values) ?? (hasRange ? 0 : -Infinity));
+  const hi = Number(resolve(step.max as Bound<number>, values) ?? (hasRange ? 100 : Infinity));
+  // With no range given, a number answer is not clamped to an invented 0–100.
+  const min = Number.isFinite(lo) ? lo : hasRange ? 0 : -Infinity;
+  const max = Number.isFinite(hi) && hi > min ? hi : hasRange ? min + 100 : Infinity;
   let delta = 0;
   for (const effect of spec.effects ?? []) {
     if (String(valueAt(values, effect.factor)) !== String(effect.level)) continue;
     delta += effect.deltas?.response ?? 0;
   }
   const truth = Number(answered);
-  const centre = (Number.isFinite(truth) && answered !== '' ? truth : spec.numbers?.response?.mean ?? (min + max) / 2) + delta;
-  const spread = spec.numbers?.response?.sd ?? (max - min) * 0.06;
+  // A mean bound to the item — `"{q.truth}"` — puts each question on its own scale: an
+  // estimate of Everest's height and of the number of bones cannot share one guess.
+  const givenMean = Number(resolve(spec.numbers?.response?.mean as Bound<number> | undefined, values));
+  const givenSd = Number(resolve(spec.numbers?.response?.sd as Bound<number> | undefined, values));
+  const centre = (Number.isFinite(truth) && answered !== '' ? truth : Number.isFinite(givenMean) ? givenMean : hasRange ? (min + max) / 2 : 50) + delta;
+  const spread = Number.isFinite(givenSd) ? givenSd : !hasRange ? Math.abs(Number.isFinite(givenMean) ? givenMean : 50) * 0.15 : (max - min) * 0.06;
   const grain = Number(resolve(step.step as Bound<number>, values) ?? 1) || 1;
   const value = Math.min(max, Math.max(min, Math.round((centre + gauss(rng) * spread) / grain) * grain));
   return String(Math.round(value * 1000) / 1000);
@@ -357,6 +384,50 @@ export function tidy(n: number): number {
   const digits = 3 - Math.ceil(Math.log10(Math.abs(n)));
   const f = 10 ** Math.max(1, digits);
   return Math.round(n * f) / f;
+}
+
+/**
+ * The first answer THIS trial asks for. A block that interleaves two questions (`response.sets`)
+ * asks a slider on some trials and yes/no on others; taking the first set's step for every
+ * trial made the demo answer recognition questions with numbers, and the chart of saying
+ * "yes" came out empty.
+ */
+function firstStepFor(design: TrialDesign, values: Record<string, unknown>): Record<string, unknown> | undefined {
+  const spec = design.trial.response;
+  if (!Array.isArray(spec) && 'sets' in spec) {
+    const chosen = spec.sets[String(valueAt(values, spec.by))] ?? Object.values(spec.sets)[0];
+    const first = Array.isArray(chosen) ? chosen[0] : chosen;
+    return first as Record<string, unknown> | undefined;
+  }
+  return stepsOf(design)[0] as Record<string, unknown> | undefined;
+}
+
+/**
+ * Answers to the questions AFTER the first, saved under each one's phase name as the runner
+ * saves them. Left out, a chart grouped by a later answer — "did you notice anything?" after
+ * an inattentional-blindness task — had nothing to group by in the demo.
+ */
+function laterAnswers(design: TrialDesign, rng: () => number): Record<string, string> {
+  const spec = design.trial.response;
+  if (!Array.isArray(spec) || spec.length < 2) return {};
+  const out: Record<string, string> = {};
+  for (const step of spec.slice(1) as { phase: string; kind: string; options?: { value: unknown }[]; min?: unknown; max?: unknown }[]) {
+    if ((step.kind === 'choice' || step.kind === 'multiSelect') && step.options?.length) {
+      out[step.phase] = String(step.options[Math.floor(rng() * step.options.length)].value);
+    } else if (step.kind === 'rating' && typeof step.min === 'number' && typeof step.max === 'number') {
+      out[step.phase] = String(step.min + Math.floor(rng() * (step.max - step.min + 1)));
+    }
+  }
+  return out;
+}
+
+/** The values a trial's first answer offers when its options come from the item, else null. */
+function itemOptions(design: TrialDesign, values: Record<string, unknown>): string[] | null {
+  const step = firstStepFor(design, values) as { kind: string; optionsFrom?: string } | undefined;
+  if (!step || (step.kind !== 'choice' && step.kind !== 'multiSelect') || !step.optionsFrom) return null;
+  const list = valueAt(values, step.optionsFrom.replace(/^\{|\}$/g, ''));
+  if (!Array.isArray(list) || list.length === 0) return null;
+  return list.map(o => String((o as { value?: unknown })?.value ?? o));
 }
 
 /** Standard error of the mean. Always fed per-participant means, never raw trials. */
@@ -453,8 +524,13 @@ function measureOf(chart: ChartSpec, rows: ResultRow[]): number {
     case 'proportion': {
       // A list counts any of several answers as a hit: a recognition test's "said old" is
       // two of its four buttons, since each carries a confidence as well as a decision.
-      const wanted = Array.isArray(chart.ofResponse) ? chart.ofResponse : [chart.ofResponse];
-      const hits = rows.filter(r => wanted.includes(String(r.response))).length;
+      const wanted = (Array.isArray(chart.ofResponse) ? chart.ofResponse : [chart.ofResponse]).map(String);
+      // Of the ANSWER by default; of a stored field when `of` names one — "the share of trials
+      // that were rewarded" is a proportion of `rewarded`, not of anything the participant
+      // pressed. Without it the two-step task's reward chart counted answers equal to "true",
+      // which no button gives, and stayed empty with real data as well as demo data.
+      const field = chart.of && chart.of !== 'response' ? chart.of.replace(/\./g, '_') : null;
+      const hits = rows.filter(r => wanted.includes(String(field ? (r[field] ?? r[chart.of as string]) : r.response))).length;
       return (hits / rows.length) * 100;
     }
     case 'count':
@@ -701,6 +777,19 @@ type StatSpec = NonNullable<ExperimentDefinition['dashboard']['stats']>[number];
  * The number on a stat card: the same aggregation a chart does, over the whole class as a
  * single group — so a card and a chart of the same measure can never disagree.
  */
+/**
+ * A stat card's number as shown. A correlation keeps two decimals — rounded to a whole number,
+ * every r read -1, 0 or 1, and "RT rises with number" said 1. Other values keep one decimal
+ * below 10 (3.4 letters recalled), and are whole above it (+57ms, 67%).
+ */
+export function formatStat(stat: StatSpec, value: number): string {
+  const sign = stat.signed && value >= 0 ? '+' : '';
+  const shown = stat.measure === 'correlation' ? value.toFixed(2)
+    : Math.abs(value) < 10 && !Number.isInteger(value) ? String(Math.round(value * 10) / 10)
+      : String(Math.round(value));
+  return `${sign}${shown}${stat.unit ?? ''}`;
+}
+
 export function statValue(stat: StatSpec, rows: ResultRow[]): number | null {
   if (stat.measure === 'correlation') return correlationValue(stat, rows);
   // Past the guard above, the measure is one a chart understands — but the union still
@@ -893,6 +982,7 @@ export function measureLabel(chart: ChartSpec, def: ExperimentDefinition): strin
   if (chart.measure === 'mean') return readableField(chart.of ?? 'response');
   if (chart.measure === 'proportion') {
     const wanted = Array.isArray(chart.ofResponse) ? chart.ofResponse : [chart.ofResponse];
+    if (chart.of && chart.of !== 'response') return `${readableField(chart.of).replace(/^Mean /, '')}: ${wanted.join(' or ')} (%)`;
     return `Chose "${wanted.join('" or "')}" (%)`;
   }
   return def.correctMeans ? `${def.correctMeans} (%)` : 'Accuracy (%)';

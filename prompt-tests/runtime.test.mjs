@@ -3722,7 +3722,7 @@ test('a positioned stimulus and its button use one geometry, and it fits a phone
   // Both place through positionedPlace, which is built on POSITIONED_OFFSET.
   assert.match(display, /export function positionedPlace[\s\S]*POSITIONED_OFFSET/);
   assert.match(runner, /positionedPlace\(resolve\(opt\.at/);
-  assert.match(display, /positionedPlace\(resolve\(node\.at/);
+  assert.match(display, /const where = String\(resolve\(node\.at[\s\S]*positionedPlace\(where, offset\)/);
 });
 
 test('text direction follows the content, not the language of the run', () => {

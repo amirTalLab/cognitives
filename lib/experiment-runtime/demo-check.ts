@@ -1,0 +1,130 @@
+// The dashboard, checked with demo data.
+//
+// The validator reads a definition and the dry run plays its trials, but nothing looked at
+// what the TEACHER sees. Two paper trials found the same kind of fault again and again there:
+// a chart that stays blank, a "chose X" chart counting an answer nobody can give, a demo
+// effect that never applies, a stat card with nothing in it. Each was invisible until someone
+// opened the dashboard and pressed Mock Data — usually in front of a class.
+//
+// So every definition's demo data is generated here, the way the Mock Data button does, and
+// every chart and stat card is computed from it. What comes out empty is reported, with the
+// likely cause. Warnings only: a design can be right and its demo merely thin, and the
+// lecturer decides — but they now see it before the class does.
+
+import type { ChartSpec, ExperimentDefinition } from './schema';
+import { aggregate, aggregateXY, generateMockRows, statValue } from './aggregate';
+import { buildTrials, lookup, planStages, seededRandom } from './trials';
+
+export interface DemoIssue {
+  severity: 'warning';
+  message: string;
+}
+
+/** Enough simulated participants to fill every chart; few, because this runs on every check. */
+const DEMO_PARTICIPANTS = 6;
+
+/** Every number a chart point carries — its value, or one per series. */
+function numbersOf(point: Record<string, unknown>): number[] {
+  return Object.entries(point)
+    .filter(([k, v]) => k !== 'group' && k !== 'sem' && !k.endsWith('__sem') && typeof v === 'number' && Number.isFinite(v))
+    .map(([, v]) => v as number);
+}
+
+const answerList = (v: ChartSpec['ofResponse']) => (Array.isArray(v) ? v : [v]).map(x => `"${String(x)}"`).join(' or ');
+
+export function demoCheck(def: ExperimentDefinition): DemoIssue[] {
+  const issues: DemoIssue[] = [];
+  const warn = (message: string) => issues.push({ severity: 'warning', message });
+  const spec = def.mock ?? { participants: DEMO_PARTICIPANTS, baseRtMs: 700, baseAccuracy: 0.85 };
+  const rows = generateMockRows({ ...def, mock: { ...spec, participants: Math.min(spec.participants || DEMO_PARTICIPANTS, DEMO_PARTICIPANTS) } });
+  if (rows.length === 0) return issues;
+
+  for (const chart of def.dashboard?.charts ?? []) {
+    const name = `Chart "${chart.title}"`;
+    if (chart.kind === 'xy') {
+      if (aggregateXY(chart, rows).length === 0) {
+        warn(`${name} shows nothing with demo data: no participant has trials on both axes. Check each axis's measure and filter.`);
+      }
+      continue;
+    }
+    const points = aggregate(chart, rows);
+    if (points.length === 0) {
+      warn(`${name} shows nothing with demo data: no trial matches its "groupBy" ("${chart.groupBy}")`
+        + `${chart.filter ? ' and filter' : ''}. Check that the field is stored and the filter values are ones the trials have.`);
+      continue;
+    }
+    const values = points.flatMap(p => numbersOf(p as Record<string, unknown>));
+    const allZero = values.length > 0 && values.every(v => v === 0);
+    if (values.length === 0 || allZero) {
+      const why = chart.measure === 'proportion'
+        ? `no demo answer is ${answerList(chart.ofResponse)}. Check that some button's value is exactly that`
+        : chart.measure === 'mean'
+          ? `"${chart.of ?? 'response'}" is never a number in the demo data. Give "mock.numbers" a typical value for it, or check that it is stored`
+          : chart.measure === 'meanRt'
+            ? 'no demo trial has a reaction time'
+            : chart.measure === 'accuracy'
+              ? 'no demo trial is scored correct. Check the correctness rule against the buttons'
+              : 'every group is empty';
+      warn(`${name} is empty with demo data: ${why}.`);
+    }
+    // A typed number with no range and no typical value in `mock.numbers`: the demo has no
+    // idea of its scale and guesses around 50 — Everest's height came out at 50 m. Say so.
+    if (chart.measure === 'mean' && (chart.of ?? 'response') === 'response' && !def.mock?.numbers?.response) {
+      const r = def.trial.response;
+      const first = Array.isArray(r) ? r[0] : 'sets' in r ? undefined : r;
+      if (first?.kind === 'number' && (first.min === undefined || first.max === undefined)) {
+        warn(`${name} averages typed numbers, but the demo data does not know their scale and will show placeholders near 50. `
+          + 'Give "mock.numbers": { "response": { "mean": … } } — it may come from the item, e.g. "{q.truth}".');
+      }
+    }
+    const seen = new Set(points.map(p => String(p.group)));
+    for (const g of chart.groups ?? []) {
+      const label = g.label ?? String(g.value);
+      if (!seen.has(String(g.value)) && !seen.has(label)) {
+        warn(`${name} lists the group "${String(g.value)}", which no demo trial has — check its spelling against the values of "${chart.groupBy}".`);
+      }
+    }
+  }
+
+  for (const stat of def.dashboard?.stats ?? []) {
+    const value = statValue(stat, rows);
+    if (value === null || !Number.isFinite(value)) {
+      warn(`Stat "${stat.label}" has no value with demo data${stat.difference ? ` — check that "${stat.difference.factor}" takes the values "${String(stat.difference.level)}" and "${String(stat.difference.minus)}"` : ''}.`);
+    }
+  }
+
+  // A demo effect that never applies leaves the demo without the very finding it was written
+  // to show: the IAT's effect named its block, which effects could not see, and the demo IAT
+  // effect came out at -1 ms. Effects may name a trial's values or its block (`stage`).
+  const effects = def.mock?.effects ?? [];
+  if (effects.length) {
+    const applied = new Set<number>();
+    try {
+      for (const block of planStages(def, seededRandom(11))) {
+        const trials = buildTrials(block.design, { rng: seededRandom(13), context: block.context });
+        for (const trial of trials) {
+          const scopes: Record<string, unknown>[] = [{ ...trial.values, stage: block.stage, repetition: block.repetition }];
+          // A recall block writes a row per STUDIED item, and an effect may name the item's own
+          // fields — serial position's primacy and recency, DRM's critical lure.
+          const against = block.design.trial.recall?.against;
+          if (against) {
+            const items = against.startsWith('{')
+              ? lookup(against.slice(1, -1), trial.values)
+              : block.design.pools?.[against] ?? def.pools?.[against];
+            if (Array.isArray(items)) for (const item of items) if (item && typeof item === 'object') scopes.push(item as Record<string, unknown>);
+          }
+          effects.forEach((e, i) => {
+            if (!applied.has(i) && scopes.some(sc => String(lookup(e.factor, sc)) === String(e.level))) applied.add(i);
+          });
+        }
+      }
+    } catch { return issues; }
+    effects.forEach((e, i) => {
+      if (!applied.has(i)) {
+        warn(`The demo effect on "${e.factor}" = "${String(e.level)}" never applies: no trial has that value, so the demo data will not show it. Check the name and the level.`);
+      }
+    });
+  }
+
+  return issues;
+}

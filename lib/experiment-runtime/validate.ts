@@ -20,6 +20,7 @@ import { READING_FIELDS, readingSegments } from './reading';
 import { ONBOARDING_COMPONENTS, PHASE_COMPONENTS } from './component-names';
 import { SANDBOX_MAX_SCRIPT, scriptSyntaxError } from './sandbox';
 import { dryRun } from './dryrun';
+import { demoCheck } from './demo-check';
 
 /** The places a positioned option can sit — kept in step with positionedPlace in DisplayView. */
 const POSITIONS: string[] = [
@@ -243,6 +244,20 @@ const ADDRESSABLE = /^(https?:|data:|blob:|\/)/;
  * the sum of their draws. Counting a stratified draw as `sample` would report DRM's
  * fifty-item recognition test as two trials.
  */
+/** Whether the trials come from inside the participant's assigned item — `{group.items}`. */
+function assignedTrials(def: ExperimentDefinition): boolean {
+  const as = def.assign?.as;
+  if (!as) return false;
+  return def.factors.some(f => typeof f.from === 'string' && f.from.startsWith(`{${as}.`));
+}
+
+/** A block of questions that bring their own answers: options from the item. */
+function questionnaire(def: ExperimentDefinition): boolean {
+  const r = def.trial.response;
+  const steps = Array.isArray(r) ? r : 'sets' in r ? [] : [r];
+  return steps.some(s => (s.kind === 'choice' || s.kind === 'multiSelect') && !!s.optionsFrom);
+}
+
 function levelCount(
   f: Factor,
   pools: ExperimentDefinition['pools'],
@@ -944,7 +959,12 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
   // to show an effect would be advice about the wrong thing.
   // Nor where each person is ONE condition of a between-subjects design: a framing question
   // asked once is the whole study, and the effect is read across people, not trials.
-  else if (total < 8 && !def.stages?.length && !(def.assign && total === 1)) {
+  // The same for any between-subjects design whose trials do NOT come from the assigned item —
+  // anchoring asks six questions, and the effect is the anchor each person was given — and
+  // for a questionnaire, whose questions bring their own answers (`optionsFrom`): three
+  // reasoning problems are the study, not too few trials of one.
+  else if (total < 8 && !def.stages?.length && !(def.assign && (total === 1 || !assignedTrials(def)))
+           && !questionnaire(def)) {
     warn(`Only ${total} trials — too few to show an effect reliably.`);
   }
   else if (total > MAX_TRIALS) {
@@ -1408,7 +1428,16 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
   ];
   const trackFields = tracked.some(t => t.kind === 'choice' && (t as { track?: unknown }).track === true) ? TRACK_FIELDS : [];
   const stored = [...available, ...def.store, ...laterAnswers, ...trackFields, ...towerFields].map(s => s.replace(/\./g, '_'));
-  const readable = (field: string) => stored.includes(field.replace(/\./g, '_')) || derived.has(field);
+  // A custom script saves columns of its own — `exp.done(answer, { rt1, rt2 })`,
+  // `exp.record({ … })` — which no list here can know. A field the script's text names is
+  // taken as stored: warning that a chart of it "would show nothing" told a lecturer a working
+  // chart was broken (the PRP's second-task RT).
+  const scripts = def.trial.phases.map(p => p.custom?.script).filter((s): s is string => typeof s === 'string');
+  const scriptSaves = (field: string) => {
+    const name = field.replace(/\./g, '_');
+    return /^[A-Za-z_$][\w$]*$/.test(name) && scripts.some(s => new RegExp(`\\b${name}\\b`).test(s));
+  };
+  const readable = (field: string) => stored.includes(field.replace(/\./g, '_')) || derived.has(field) || scriptSaves(field);
 
   // A branch with no case for some level of its factor falls back to the first one, which
   // on screen is a trial asking the wrong question and in the data is an answer scored by
@@ -1462,6 +1491,9 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
     }
     if (chart.measure === 'mean' && typeof chart.of === 'string' && !readable(chart.of)) {
       warn(`Chart "${chart.title}" averages "${chart.of}", which is not in the stored fields, so it would show nothing.`);
+    }
+    if (chart.measure === 'proportion' && typeof chart.of === 'string' && chart.of !== 'response' && !readable(chart.of)) {
+      warn(`Chart "${chart.title}" counts "${chart.of}", which is not in the stored fields, so it would show nothing.`);
     }
     // A filter or difference over a field no row has matches nothing, so the chart is empty.
     for (const field of Object.keys(chart.filter ?? {})) {
@@ -1536,6 +1568,12 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
       issues.push(...dryRun(def));
     } catch (error) {
       warn(`The trial-by-trial check could not finish (${error instanceof Error ? error.message : String(error)}). The design itself validated.`);
+    }
+    // Then the teacher's side: every chart and stat card computed from demo data.
+    try {
+      issues.push(...demoCheck(def));
+    } catch (error) {
+      warn(`The dashboard check could not finish (${error instanceof Error ? error.message : String(error)}). The design itself validated.`);
     }
   }
 

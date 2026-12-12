@@ -627,6 +627,8 @@ export function Runner({
   // answered the way a participant would. Only in a check: a participant's run never
   // reaches any of this.
   const stageArea = useRef<HTMLDivElement>(null);
+  /** The height the answer controls last took, for a feedback message shown in their place. */
+  const responseHeight = useRef(0);
 
   // Where the pointer is, always — so a tracked path can begin where the pointer rested when
   // the question appeared, not where it first happened to move.
@@ -911,6 +913,10 @@ export function Runner({
         )}
 
         {showResponse && step && !awaitingStart && (
+          // Measured, so a feedback message that takes the controls' place can take their
+          // height too — a short "Too early" in their stead moved the boxes above it.
+          <div className="w-full flex flex-col items-center"
+            ref={el => { if (el && el.offsetHeight > 0) responseHeight.current = el.offsetHeight; }}>
           <ResponseView step={step} values={values} rtl={rtl} highlight={retryHint}
             onAnswer={(value, extra) => {
               // An answer control that measures more than its answer — a tower puzzle's moves
@@ -922,11 +928,12 @@ export function Runner({
             deadlineMs={typedStep(step)
               ? Number(resolve(phase.timeoutMs, values) ?? 0) || undefined
               : undefined} />
+          </div>
         )}
 
         {feedback && feedback.message && (
-          <p dir={rtl ? 'rtl' : 'ltr'}
-            className={`text-lg font-semibold ${feedback.correct ? 'text-emerald-400' : 'text-red-400'}`}>
+          <p dir={rtl ? 'rtl' : 'ltr'} style={{ minHeight: responseHeight.current || undefined }}
+            className={`flex items-center text-lg font-semibold ${feedback.correct ? 'text-emerald-400' : 'text-red-400'}`}>
             {/* Resolved against the trial, so a message can name what the answer WAS rather
                 than only whether it was right. An estimate on a scale has no obvious verdict
                 — "correct" for a number within a tolerance tells a participant their guess
@@ -937,7 +944,8 @@ export function Runner({
         )}
 
         {feedback && !feedback.message && (
-          <div className="flex flex-col items-center gap-4" dir={rtl ? 'rtl' : 'ltr'}>
+          <div className="flex flex-col items-center justify-center gap-4" dir={rtl ? 'rtl' : 'ltr'}
+            style={{ minHeight: responseHeight.current || undefined }}>
             <p className={`text-lg font-semibold ${feedback.correct ? 'text-emerald-400' : 'text-red-400'}`}>
               {feedback.correct ? (rtl ? 'נכון' : 'Correct') : (rtl ? 'לא נכון' : 'Incorrect')}
             </p>
@@ -1570,6 +1578,9 @@ function FreeInputForm({ step, rtl, values, value, setValue, onAnswer }: {
       className="flex gap-3 w-full max-w-md" dir={rtl ? 'rtl' : 'ltr'}>
       <input
         type={step.kind === 'number' ? 'number' : 'text'}
+        // Typed text runs the way it is written: English recall on a Hebrew run sat in a
+        // right-to-left box. A number keeps the form's direction.
+        dir={step.kind === 'number' ? undefined : 'auto'}
         value={value} autoFocus
         onChange={e => setValue(e.target.value)}
         placeholder={step.kind === 'text' ? (rtl && step.placeholderHe ? step.placeholderHe : step.placeholder) : undefined}
@@ -1613,7 +1624,7 @@ function WordListInput({ rtl, onAnswer, max, deadlineMs }: {
         setWords(w => [...w, current.trim()]);
         setCurrent('');
       }} className="flex gap-3">
-        <input value={current} autoFocus onChange={e => setCurrent(e.target.value)}
+        <input value={current} dir="auto" autoFocus onChange={e => setCurrent(e.target.value)}
           className="flex-1 px-4 py-3 bg-gray-800 border border-gray-600 rounded-lg text-gray-200 outline-none focus:border-purple-400" />
         <button type="submit" className="px-4 py-3 bg-gray-800 border border-gray-600 text-gray-300 rounded-lg touch-manipulation">+</button>
       </form>

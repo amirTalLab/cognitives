@@ -308,3 +308,108 @@ test('on a Hebrew run, "left" is on the left and a drawing slider runs left to r
   await page.keyboard.press('End');
   expect(await page.locator('main svg path').first().getAttribute('d')).toBe('M0 10 L200 10');
 });
+
+// ── Round 2 of the paper trial ───────────────────────────────────────────────
+
+test('a label at a top corner stays on the screen, and two digits keep their gap', async ({ page }) => {
+  test.setTimeout(60_000);
+  await open(page, {
+    ...common, slug: 'e2eCorners',
+    factors: [{ name: 'w', levels: ['one'] }],
+    trial: {
+      phases: [{ name: 'sort', awaitsResponse: true, display: { kind: 'stack', items: [
+        { kind: 'overlay', items: [
+          { kind: 'positioned', at: 'top-left', content: { kind: 'text', text: 'Flower or Pleasant', size: 18 } },
+          { kind: 'positioned', at: 'top-right', content: { kind: 'text', text: 'Insect or Unpleasant', size: 18 } },
+        ] },
+        { kind: 'pair', gap: 120, left: { kind: 'text', text: '2', size: 60 }, right: { kind: 'text', text: '9', size: 60 } },
+      ] } }],
+      response: twoButtons, correct: { kind: 'none' },
+    },
+    store: [], dashboard: { charts: [{ title: 'n', groupBy: 'w', measure: 'count' }] },
+  });
+  const left = page.getByText('Flower or Pleasant');
+  await expect(left).toBeVisible({ timeout: 15_000 });
+  for (const label of [left, page.getByText('Insect or Unpleasant')]) {
+    const b = (await label.boundingBox())!;
+    expect(b.x).toBeGreaterThanOrEqual(0);
+    expect(b.x + b.width).toBeLessThanOrEqual(PHONE.width);
+  }
+  const two = (await page.getByText('2', { exact: true }).boundingBox())!;
+  const nine = (await page.getByText('9', { exact: true }).boundingBox())!;
+  expect(nine.x - (two.x + two.width)).toBeGreaterThan(80);   // asked 120; 25vw on a phone is 97
+});
+
+test('a feedback message in the buttons\' place does not move the stimulus', async ({ page }) => {
+  test.setTimeout(60_000);
+  await open(page, {
+    ...common, slug: 'e2eFeedbackPlace',
+    factors: [{ name: 'w', levels: ['one'] }],
+    trial: {
+      phases: [{ name: 'go', display: { kind: 'frame', size: 80, content: { kind: 'text', text: '+' } }, awaitsResponse: true, timeoutMs: 1200 }],
+      response: { kind: 'choice', options: [{ value: 'press', label: 'Dot!' }] },
+      correct: { kind: 'mapping', factor: 'w', expect: { one: 'press' } },
+      feedback: { durationMs: 1500, inMain: true, timeout: { en: 'Missed', he: 'פספוס' } },
+    },
+    store: [], dashboard: { charts: [{ title: 'n', groupBy: 'w', measure: 'count' }] },
+  });
+  const plus = page.getByText('+', { exact: true });
+  await expect(page.getByRole('button', { name: 'Dot!' })).toBeVisible({ timeout: 15_000 });
+  const before = (await plus.boundingBox())!;
+  await expect(page.getByText('Missed')).toBeVisible({ timeout: 5_000 });
+  const after = (await plus.boundingBox())!;
+  expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1);
+});
+
+test('English typed on a Hebrew run reads left to right; a study with correctMeans shows no "accuracy"', async ({ page }) => {
+  test.setTimeout(60_000);
+  await open(page, {
+    ...common, slug: 'e2eTypedDir', correctMeans: 'Avoided the fallacy',
+    factors: [{ name: 'w', levels: ['stoat harm'] }],
+    trial: {
+      phases: [{ name: 'recall', display: { kind: 'text', text: 'Type them' }, awaitsResponse: true, startsClock: true }],
+      response: { kind: 'text' },
+      correct: { kind: 'textMatch', factor: 'w', count: 'words' },
+    },
+    store: [], dashboard: { charts: [{ title: 'n', groupBy: 'w', measure: 'count' }] },
+  }, 'he');
+  const input = page.locator('main input').first();
+  await expect(input).toBeVisible({ timeout: 15_000 });
+  await input.fill('stoat, harm');
+  expect(await input.evaluate(el => getComputedStyle(el).direction)).toBe('ltr');
+  await input.press('Enter');
+  await expect(page.getByRole('heading', { name: /תודה/ })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('דיוק', { exact: true })).toHaveCount(0);
+});
+
+test('the dashboard shows a correlation card with two decimals, and tilts long group labels', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.route('**/rest/v1/**', r => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+  const def = {
+    ...common, slug: 'e2eDashCards',
+    factors: [{ name: 'n', levels: [1, 2, 3, 4, 5, 6] }, { name: 'level', levels: ['Case (shallow)', 'Rhyme (middle)', 'Category (deep)', 'New words (false alarms)'] }],
+    repetitions: 2,
+    trial: {
+      phases: [{ name: 'go', display: { kind: 'text', text: '{n}' }, awaitsResponse: true, startsClock: true }],
+      response: twoButtons, correct: { kind: 'none' },
+    },
+    store: ['n', 'level'],
+    mock: { participants: 8, baseRtMs: 600, baseAccuracy: 0.9, effects: [2, 3, 4, 5, 6].map(n => ({ factor: 'n', level: n, rtDeltaMs: n * 60 })) },
+    dashboard: {
+      charts: [{ kind: 'bar', title: 'By level', groupBy: 'level', measure: 'meanRt' }],
+      stats: [{ label: 'RT rises with n', measure: 'correlation', against: 'n' }],
+    },
+  };
+  await page.addInitScript(d => {
+    sessionStorage.setItem('cognitives_preview_definitions', JSON.stringify({ [d.slug]: d }));
+    sessionStorage.setItem('ss_teacher_authed', '1');
+  }, def);
+  await page.setViewportSize(PHONE);
+  await page.goto(`/run/${def.slug}/teacher`);
+  await page.getByRole('button', { name: 'Mock Data' }).click({ timeout: 30_000 });
+  await expect(page.getByText(/^0\.\d\d$/)).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Reveal' }).first().click();
+  for (const label of ['Case (shallow)', 'Rhyme (middle)', 'Category (deep)']) {
+    await expect(page.locator('.recharts-cartesian-axis-tick-value', { hasText: label })).toHaveCount(1, { timeout: 10_000 });
+  }
+});

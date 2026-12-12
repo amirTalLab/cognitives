@@ -304,8 +304,6 @@ export const SERIAL_ORDER_PORT: ExperimentDefinition = {
       { factor: 'region', level: 'primacy', accuracyDelta: 0.22 },
       { factor: 'region', level: 'middle', accuracyDelta: -0.12 },
       { factor: 'region', level: 'recency', accuracyDelta: 0.18 },
-      // Arithmetic is easier than recall, so it is not dragged down by the recall baseline.
-      { factor: 'sum.answer', level: 'any', accuracyDelta: 0 },
     ],
   },
 

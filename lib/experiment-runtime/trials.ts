@@ -765,14 +765,24 @@ export function typedCredit(
 ): { text_matched: number; text_total: number } | null {
   const rule = correctRuleFor(def.trial.correct, trial);
   if (rule.kind !== 'textMatch' || !rule.count) return null;
-  const norm = (s: string) => s.trim().toLowerCase();
-  const target = norm(String(lookup(rule.factor, trial.values) ?? ''));
-  const given = norm(response);
-  const split = (s: string) => (rule.count === 'words' ? s.split(/\s+/).filter(Boolean) : [...s.replace(/\s+/g, '')]);
-  const want = split(target);
-  const got = split(given);
+  const want = typedParts(String(lookup(rule.factor, trial.values) ?? ''), rule.count);
+  const got = typedParts(response, rule.count);
   const matched = want.reduce((n, part, i) => n + (got[i] === part ? 1 : 0), 0);
   return { text_matched: matched, text_total: want.length };
+}
+
+/**
+ * A typed answer as the parts it is scored by: its words, or its letters and digits.
+ *
+ * PUNCTUATION IS NOT PART OF AN ANSWER. People type a list as "stoat, harm, worst", and with
+ * the comma kept on each word "stoat," never matched "stoat" — a list typed perfectly scored
+ * one of five. Commas, semicolons, full stops, dashes and quotes separate or decorate; they
+ * are dropped, and words are whatever is left between them.
+ */
+export function typedParts(text: string, count: 'characters' | 'words'): string[] {
+  const clean = text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  if (!clean) return [];
+  return count === 'words' ? clean.split(' ') : [...clean.replace(/ /g, '')];
 }
 
 /**
@@ -798,6 +808,11 @@ export function isCorrect(def: TrialDesign, trial: Trial, response: string): boo
   // rather than accidentally within tolerance of zero.
   // Typed, so case and stray spaces are not part of the answer.
   if (rule.kind === 'textMatch') {
+    // Scored by count: right when every part is right, in its place — whatever separated them.
+    if (rule.count) {
+      const credit = typedCredit(def, trial, response);
+      return !!credit && credit.text_total > 0 && credit.text_matched === credit.text_total;
+    }
     const given = response.trim().toLowerCase();
     const target = String(lookup(rule.factor, trial.values) ?? '').trim().toLowerCase();
     if (!target) return false;

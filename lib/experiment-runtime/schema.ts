@@ -1237,8 +1237,11 @@ export interface MockSpec {
    * What a stored number a "mean" chart averages looks like, by field: { mean, sd }. Use
    * "response" for a slider or number answer. Without it the runtime's own measures
    * (reading, tracking, towers) get typical values, and other "…_ms" fields follow the RT.
+   * `mean` and `sd` may come from the item, so each question keeps its own scale: an
+   * estimate task gives `{ "response": { "mean": "{q.truth}" } }` — Everest's height and the
+   * number of bones in a body cannot share one guess. An effect's `deltas` then shift it.
    */
-  numbers?: Record<string, { mean: number; sd?: number }>;
+  numbers?: Record<string, { mean: Bound<number>; sd?: Bound<number> }>;
 }
 
 // ─── Assets ───────────────────────────────────────────────────────────────────
@@ -1285,7 +1288,7 @@ export interface AssetManifest {
  */
 export interface AxisSpec {
   measure: 'accuracy' | 'meanRt' | 'proportion' | 'count' | 'mean';
-  /** Required by `measure: 'proportion'` — which response value to count. */
+  /** Required by `measure: 'proportion'` — which value to count: of the answer, or of the stored field named in `of` ("of": "rewarded", "ofResponse": true — the share of trials that were rewarded). */
   ofResponse?: string | string[];
   /** Required by `measure: 'mean'` — the stored number to average. */
   of?: string;
@@ -1319,7 +1322,7 @@ export interface ChartSpec {
    *               count, a mouse path's deviation. Rows where it is not a number are left out.
    */
   measure: 'accuracy' | 'meanRt' | 'proportion' | 'count' | 'mean';
-  /** Required by `measure: 'proportion'` — which response value to count. */
+  /** Required by `measure: 'proportion'` — which value to count: of the answer, or of the stored field named in `of` ("of": "rewarded", "ofResponse": true — the share of trials that were rewarded). */
   ofResponse?: string | string[];
   /** Required by `measure: 'mean'` — the stored number to average, or "response" for a typed number. */
   of?: string;
@@ -1415,6 +1418,8 @@ export interface StatSpec {
    */
   against?: string;
   ofResponse?: string | string[];
+  /** As on a chart: the stored number to average (`mean`), or the stored field to count (`proportion`). */
+  of?: string;
   filter?: ChartSpec['filter'];
   correctOnly?: boolean;
   difference?: ChartSpec['difference'];

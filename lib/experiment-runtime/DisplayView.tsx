@@ -950,8 +950,10 @@ export function DisplayView({ node, values }: { node: Display; values: Values })
       return (
         // Bounded to the screen, and the gap shrinks with it: a pair of figures at their
         // full size is wider than a phone, and the right-hand one went off the edge.
+        // Two pieces of TEXT are narrow, so they keep the asked gap up to a quarter of the
+        // screen: capped at 6vw, size congruity's two digits sat 20px apart for an asked 120.
         <div className="flex items-center justify-center"
-          style={{ gap: `min(${node.gap ?? 40}px, 6vw)`, maxWidth: '100%', width: '100%' }}>
+          style={{ gap: `min(${node.gap ?? 40}px, ${node.left?.kind === 'text' && node.right?.kind === 'text' ? 25 : 6}vw)`, maxWidth: '100%', width: '100%' }}>
           {/* Each half in a box that is allowed to shrink. A flex item defaults to
               `min-width: auto`, which is its intrinsic width — so two 200px figures simply
               refuse to fit a 375px screen and the right-hand one goes over the edge. */}
@@ -1003,10 +1005,19 @@ export function DisplayView({ node, values }: { node: Display; values: Values })
       // A 2×2 grid (Rogers & Monsell's task switching: the quadrant says which task) puts the
       // corners closer, so four touching cells fit a phone: each cell is twice the offset.
       const grid = node.grid === true;
+      const offset = grid ? GRID_OFFSET : POSITIONED_OFFSET;
+      const where = String(resolve(node.at, values) ?? 'center');
+      const sideways = where.endsWith('left') || where.endsWith('right');
       const style: React.CSSProperties = {
         position: 'absolute',
-        ...positionedPlace(resolve(node.at, values), grid ? GRID_OFFSET : POSITIONED_OFFSET),
+        ...positionedPlace(where, offset),
         transform: 'translate(-50%, -50%)',
+        // Centred on a point near the edge, something wide ran off the screen: the IAT's
+        // "Flower or Pleasant" at top-left touched the edge. Twice the distance to the edge
+        // is all the room there is, so it wraps inside it. Measured from the SCREEN, not the
+        // box: inside a stack the box can measure 0 wide (its places are offsets, so they
+        // still land right), and a share of that broke a label into one letter per line.
+        ...(sideways ? { maxWidth: `calc(2 * (50vw - ${offset}) - 16px)`, textAlign: 'center' as const } : {}),
       };
 
       return (

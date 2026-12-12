@@ -311,7 +311,7 @@ test('a partial-credit report can be charted: text_matched counts as stored', ()
   assert.equal(warnings(def).filter(w => /text_matched/.test(w)).length, 0, warnings(def).join('\n'));
   // Without "count" the field is never written, and the warning is right.
   def.trial.correct = { kind: 'textMatch', factor: 'row' };
-  assert.equal(warnings(def).filter(w => /text_matched/.test(w)).length, 1);
+  assert.equal(warnings(def).filter(w => /text_matched.*not in the stored fields/.test(w)).length, 1);
 });
 
 test('an information screen is not warned about its reaction time; a real question still is', () => {

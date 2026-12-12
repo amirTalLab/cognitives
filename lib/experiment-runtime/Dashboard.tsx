@@ -21,7 +21,7 @@ import { verifyPassword } from '@/lib/auth';
 import type { ExperimentDefinition, ChartSpec } from './schema';
 import {
   aggregate, aggregateXY, generateMockRows, measureLabel, ORIGINAL_KEY, ResultRow, seriesNames,
-  statValue, unmatchedOriginals, withOriginal,
+  formatStat, statValue, unmatchedOriginals, withOriginal,
 } from './aggregate';
 
 const BTN = 'px-4 py-2 text-sm bg-gray-800 hover:bg-gray-700 text-gray-300 rounded-lg border border-gray-600 transition-colors';
@@ -65,6 +65,8 @@ function ChartView({ chart, def, rows, revealed }: {
 }) {
   const all = withOriginal(chart, aggregate(chart, rows));
   const data = all.length > MAX_GROUPS ? all.slice(0, MAX_GROUPS) : all;
+  const longest = data.reduce((n, d) => Math.max(n, String(d.group ?? '').length), 0);
+  const tilted = data.length >= 2 && longest * data.length > 36;
   const omitted = all.length - data.length;
   const series = seriesNames(chart, rows);
   const label = measureLabel(chart, def);
@@ -105,7 +107,11 @@ function ChartView({ chart, def, rows, revealed }: {
   const axes = (
     <>
       <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
+      {/* Long group names on a narrow chart were DROPPED — the chart skips a label that would
+          overlap, so "Case (shallow)" and "Rhyme" simply were not there on a phone. Several
+          long names are tilted and all shown. */}
       <XAxis dataKey="group" stroke="#9ca3af"
+        {...(tilted ? { interval: 0, angle: -30, textAnchor: 'end', height: 72, tick: { fontSize: 11 } } : {})}
         label={chart.xLabel ? { value: chart.xLabel, position: 'insideBottom', offset: -4, fill: '#9ca3af' } : undefined} />
       <YAxis stroke="#9ca3af" domain={percentage ? [0, 100] : ['auto', 'auto']}
         label={{ value: label, angle: -90, position: 'insideLeft', fill: '#9ca3af' }} />
@@ -442,7 +448,7 @@ export function Dashboard({ definition, fetchRows }: {
                   const value = statValue(stat, rows);
                   const shown = value === null
                     ? '—'
-                    : `${stat.signed && value >= 0 ? '+' : ''}${Math.round(value)}${stat.unit ?? ''}`;
+                    : formatStat(stat, value);
                   return (
                     <div key={i} className="bg-gray-900 border border-gray-700 rounded-2xl p-5">
                       <p className="text-sm text-gray-500 mb-1">{stat.label}</p>

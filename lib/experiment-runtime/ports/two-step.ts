@@ -217,7 +217,8 @@ export const TWO_STEP_PORT: ExperimentDefinition = {
   dashboard: {
     stats: [
       { label: 'Stayed after a reward', measure: 'proportion', ofResponse: 'left', unit: '%' },
-      { label: 'Rewarded trials', measure: 'proportion', ofResponse: 'true', filter: { rewarded: true }, unit: '%' },
+      // The share of trials that paid: a proportion of the stored `rewarded`, not of the answer.
+      { label: 'Rewarded trials', measure: 'proportion', of: 'rewarded', ofResponse: 'true', unit: '%' },
     ],
     charts: [
       {
@@ -240,8 +241,8 @@ export const TWO_STEP_PORT: ExperimentDefinition = {
         kind: 'bar',
         groupBy: 'state',
         measure: 'proportion',
+        of: 'rewarded',
         ofResponse: 'true',
-        filter: { rewarded: true },
         groups: [
           { value: 'A', label: 'World A' },
           { value: 'B', label: 'World B' },

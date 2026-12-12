@@ -242,12 +242,18 @@ function checkTrial(design: TrialDesign, stage: string, trial: Trial, practice: 
   // An answer that can never be right. Only for the plain case — one choice step — where
   // the buttons on screen ARE every possible answer.
   const rule = correctRuleFor(design.trial.correct, trial) as CorrectRule;
-  const choice = steps.length === 1 && steps[0].kind === 'choice' && !(steps[0] as { optionsFrom?: unknown }).optionsFrom
+  const choice = steps.length === 1 && steps[0].kind === 'choice'
     ? steps[0] as Extract<ResponseSpec, { kind: 'choice' | 'multiSelect' }>
     : null;
+  // Options from the item are THIS trial's buttons. Skipped before, so a line-length trial
+  // whose right answer was "either" — on no button — was never flagged and always scored wrong.
+  const fromItem = choice?.optionsFrom ? lookup(choice.optionsFrom.replace(/^\{|\}$/g, ''), values) : undefined;
+  const buttons = Array.isArray(fromItem) && fromItem.length
+    ? (fromItem as { value?: unknown }[]).map(o => ({ value: o?.value as string }))
+    : choice?.options ?? [];
   const timesOut = design.trial.phases.some(p => p.awaitsResponse && p.timeoutMs !== undefined);
-  if (choice) {
-    const offered = new Set(choice.options.map(o => String(resolve(o.value, values))));
+  if (choice && buttons.length) {
+    const offered = new Set(buttons.map(o => String(resolve(o.value, values))));
     if (timesOut) offered.add('none');
     if (rule.kind === 'matchesFactor' && !pending(rule.factor)) {
       const right = lookup(rule.factor, values);
@@ -255,7 +261,8 @@ function checkTrial(design: TrialDesign, stage: string, trial: Trial, practice: 
         add('error', `unreachable:${where}:${String(right)}`,
           `${where}: on some trials the right answer is "${String(right)}" (from "${rule.factor}"), but no button has that value `
           + `(the buttons are ${[...offered].map(v => `"${v}"`).join(', ')}), so those trials can never be answered correctly. `
-          + 'Make each button\'s "value" exactly the factor\'s value.');
+          + 'Make each button\'s "value" exactly the factor\'s value — or, if those trials have no right answer (two equal lines), '
+          + 'score them with a "by"/"sets" rule whose set for them is { "kind": "none" }.');
       }
     }
     if (rule.kind === 'mapping') {
