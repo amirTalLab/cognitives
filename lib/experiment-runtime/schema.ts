@@ -233,8 +233,14 @@ export type Display =
    * particular outline — bouba-kiki, where the shapes are the experiment and an
    * approximation would be a different study. Only the path data is taken, never markup,
    * so a definition still cannot inject anything into the page.
+   *
+   * A path is FILLED by default. A line drawing — Müller-Lyer, Ponzo, line bisection, any
+   * outline or arrow made of lines — has no area and would draw nothing: give it
+   * `stroke: true` (and `strokeWidth`, default 3, in viewBox units) so it is drawn as lines.
+   * `size` is the width in px; the height follows the viewBox's shape (a wide figure:
+   * viewBox "0 0 400 120"), and it never gets wider than the screen.
    */
-  | { kind: 'svgPath'; d: Bound<string>; viewBox?: string; size?: Bound<number>; color?: Bound<string> }
+  | { kind: 'svgPath'; d: Bound<string>; viewBox?: string; size?: Bound<number>; color?: Bound<string>; stroke?: boolean; strokeWidth?: Bound<number> }
   /** An SVG primitive. Self-contained, so no image assets need sourcing. */
   | { kind: 'shape'; shape: Bound<'blob' | 'star' | 'circle' | 'square' | 'arrow' | 'line'>; size?: Bound<number>; color?: Bound<string>; rotation?: Bound<number>; points?: Bound<number> }
   /**
@@ -316,8 +322,13 @@ export type Display =
         rotate?: number[];
       }[];
     }
-  /** Something at a screen location — Posner cues and targets, where the side is the manipulation. */
-  | { kind: 'positioned'; at: Bound<'left' | 'right' | 'top' | 'bottom' | 'center' | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'>; content: Display }
+  /**
+   * Something at a screen location — Posner cues and targets, where the side is the manipulation.
+   * `grid: true` draws a 2×2 grid and puts the four corners in its cells (Rogers & Monsell's
+   * task switching, where the quadrant says which task); the central fixation cross is then
+   * left out.
+   */
+  | { kind: 'positioned'; at: Bound<'left' | 'right' | 'top' | 'bottom' | 'center' | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'>; content: Display; grid?: boolean }
   /** Several displays at once. */
   | { kind: 'stack'; items: Display[] }
   /** Displays side by side, left to right — a cue flanked by two placeholder boxes. */
@@ -803,7 +814,8 @@ export type ResponseSpec =
     }
   /** `unit` is bound, because on a questionnaire it belongs to the question: millions, %, days. */
   | { kind: 'number'; min?: number; max?: number; unit?: Bound<string>; unitHe?: Bound<string> }
-  | { kind: 'text'; multiline?: boolean; placeholder?: string }
+  /** `placeholderHe` is the hint on a Hebrew run — "e.g. KLBT" in English there reads as a fault. */
+  | { kind: 'text'; multiline?: boolean; placeholder?: string; placeholderHe?: string }
   /** Free recall of a list — DRM, serial position. */
   | { kind: 'wordList'; maxWords?: number }
   /**
@@ -1137,6 +1149,14 @@ export type CorrectRule =
        * matching each other.
        */
       editDistance?: number;
+      /**
+       * Partial credit, for a report whose measure is HOW MANY were right — Sperling's
+       * letters reported, digit span scored by position, a list typed back. "characters"
+       * (spaces ignored) or "words" counts the target's parts given in their own place, and
+       * each row stores `text_matched` and `text_total`: chart `text_matched` with measure
+       * "mean". The trial still counts as correct only when all of it matched.
+       */
+      count?: 'characters' | 'words';
     }
   /**
    * Correct when a custom display said so: `exp.done(answer, { correct: true })`.
@@ -1199,7 +1219,20 @@ export interface MockSpec {
      * exogenous cue the participant learns to ignore. -0.4 is 40ms faster by trial 100.
      */
     rtPerTrialMs?: number;
+    /**
+     * Added to a stored NUMBER at this level, by field — the effect on a measure that is not
+     * a reaction time: { "reading_critical_ms": 45 } for the slower critical word,
+     * { "track_max_deviation": 0.1 } for the stronger pull, { "response": 25 } for a slider
+     * set longer (Müller-Lyer's fins-out line).
+     */
+    deltas?: Record<string, number>;
   }[];
+  /**
+   * What a stored number a "mean" chart averages looks like, by field: { mean, sd }. Use
+   * "response" for a slider or number answer. Without it the runtime's own measures
+   * (reading, tracking, towers) get typical values, and other "…_ms" fields follow the RT.
+   */
+  numbers?: Record<string, { mean: number; sd?: number }>;
 }
 
 // ─── Assets ───────────────────────────────────────────────────────────────────

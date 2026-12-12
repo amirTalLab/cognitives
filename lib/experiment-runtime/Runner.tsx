@@ -11,12 +11,12 @@
 // animation. A ~300ms AnimatePresence exit silently swallows a 150ms stimulus, and that
 // bug cost this project real debugging time in the hand-written experiments.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import type { ExperimentDefinition, ResponseSpec, ResponseStep, TrialDesign } from './schema';
 import {
   buildTrials, EARLY_RESPONSE, expandRecall, feedbackMessage, isCorrect, NO_RESPONSE, payloadOf,
-  endsWithVideo, lookup, MEDIA_ENDED, MEDIA_MAX_MS, phaseDuration, REPORTED_CORRECT_KEY, resolve, SHOWN, stepStaircase, Trial,
+  endsWithVideo, lookup, MEDIA_ENDED, MEDIA_MAX_MS, phaseDuration, REPORTED_CORRECT_KEY, resolve, SHOWN, stepStaircase, Trial, typedCredit,
 } from './trials';
 import { DisplayView, SEED_KEY, ASSET_BASE_KEY, LANGUAGE_KEY, positionedPlace, squareSide } from './DisplayView';
 import { PHASE_COMPONENT_MAP } from './components';
@@ -402,6 +402,8 @@ export function Runner({
     const payload = {
       // First, so everything the definition itself stores wins over a script's column.
       ...sandboxPayload.current,
+      // Letters or words right in their place, where a typed answer is scored by how many.
+      ...(passive || early ? {} : typedCredit(design, trial, primary) ?? {}),
       ...payloadOf(design, { ...trial, values: {
         ...trial.values,
         ...outcomeValues.current,
@@ -738,6 +740,15 @@ export function Runner({
   // to end the same trial.
   const showResponse = (phase.awaitsResponse || inEarlyWindow) && !feedback && !iti && !phase.component
     && !phase.custom?.responds;
+  // Buttons this trial will ask for in a LATER phase, whose space is held now (see the stage
+  // below). Only plain buttons: they have no keys or timers of their own, so an invisible copy
+  // does nothing. A phase that draws its own screen (a script, a component) is left alone.
+  const ghostStep = !showResponse && !feedback && !iti && !phase.component && !phase.custom
+    ? (() => {
+        const later = steps.find(s => phases.findIndex(p => p.name === s.phase) > phaseIdx);
+        return later && later.kind === 'choice' && !later.track ? later : undefined;
+      })()
+    : undefined;
 
   // What a custom display (a sandboxed script) says, applied to the trial it belongs to.
   // Everything in `message` has already been type-checked and capped by readSandboxMessage.
@@ -829,7 +840,7 @@ export function Runner({
       {/* min-h-0, or a stimulus taller than the space left grows the column instead of
           being fitted into it — and a centred column that overflows is cut at BOTH ends,
           with the scrollbar the only way to reach either. */}
-      <div ref={stageArea} className="flex-1 min-h-0 flex flex-col items-center justify-center gap-10 px-6">
+      <div ref={stageArea} data-stage className="flex-1 min-h-0 flex flex-col items-center justify-center gap-10 px-6">
         {/* A phase the runtime cannot declare — the participant authors the stimulus, or the
             display is a matter of frame timing. It answers the trial itself, so the ordinary
             response controls stay off. An unknown name renders a message rather than nothing:
@@ -888,6 +899,15 @@ export function Runner({
               {rtl ? 'התחלה' : 'Start'}
             </button>
           </div>
+        )}
+
+        {/* The buttons' place, kept while they are not yet shown. The stage centres what is
+            on it, so a sample array, a cue or a fixation cross shown alone sat lower than the
+            same thing once the buttons came — change detection compares two arrays that must
+            be in the SAME place, and a cue must be where the target will be. An invisible,
+            inert copy of the buttons to come keeps every phase of a trial laid out alike. */}
+        {ghostStep && (
+          <ResponseSpace key={`${trialIdx}-${ghostStep.phase}`} step={ghostStep} values={values} rtl={rtl} />
         )}
 
         {showResponse && step && !awaitingStart && (
@@ -959,6 +979,39 @@ function correctOption(
     if (isCorrect(design, trial, value) === true) return value;
   }
   return null;
+}
+
+/**
+ * The space the buttons of a later phase will take, held empty.
+ *
+ * The buttons are drawn once, invisibly, measured before the screen is painted, and swapped
+ * for an empty box of the same size — so the layout is the one the response phase will have,
+ * and no button exists that a participant (or a script reading the page) could find before
+ * it is asked for. Measured again when the screen changes size.
+ */
+function ResponseSpace({ step, values, rtl }: {
+  step: ResponseStep;
+  values: Record<string, unknown>;
+  rtl: boolean;
+}) {
+  const probe = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  useLayoutEffect(() => {
+    if (size) return;
+    const el = probe.current;
+    if (el) setSize({ width: el.offsetWidth, height: el.offsetHeight });
+  }, [size]);
+  useEffect(() => {
+    const again = () => setSize(null);
+    window.addEventListener('resize', again);
+    return () => window.removeEventListener('resize', again);
+  }, []);
+  if (size) return <div aria-hidden data-response-space style={{ width: size.width, height: size.height, flexShrink: 0 }} />;
+  return (
+    <div ref={probe} aria-hidden inert style={{ visibility: 'hidden', pointerEvents: 'none' }}>
+      <ResponseView step={step} values={values} rtl={rtl} onAnswer={() => {}} />
+    </div>
+  );
 }
 
 function ResponseView({ step, values, rtl, onAnswer, highlight, deadlineMs }: {
@@ -1505,7 +1558,7 @@ function FreeInputForm({ step, rtl, values, value, setValue, onAnswer }: {
         type={step.kind === 'number' ? 'number' : 'text'}
         value={value} autoFocus
         onChange={e => setValue(e.target.value)}
-        placeholder={step.kind === 'text' ? step.placeholder : undefined}
+        placeholder={step.kind === 'text' ? (rtl && step.placeholderHe ? step.placeholderHe : step.placeholder) : undefined}
         className="flex-1 px-4 py-3 bg-gray-800 border border-gray-600 rounded-lg text-gray-200 outline-none focus:border-purple-400"
       />
       {/* The unit belongs to the question — millions, %, agorot — and without it an

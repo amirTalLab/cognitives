@@ -6,9 +6,9 @@
 // what lets a brand-new experiment demo on day one — the sixteen hand-written experiments
 // each needed a bespoke generator, and that is 16 files of work this replaces.
 
-import type { ChartSpec, ExperimentDefinition, PoolItem, TrialDesign } from './schema';
+import type { Bound, ChartSpec, ExperimentDefinition, PoolItem, TrialDesign } from './schema';
 import {
-  buildTrials, MISSED, NO_RESPONSE, planStages, RECALLED, seededRandom, SHOWN,
+  buildTrials, MISSED, NO_RESPONSE, planStages, RECALLED, resolve, seededRandom, SHOWN, typedCredit,
 } from './trials';
 
 /** A stored trial, flattened — the fixed spine plus the definition's payload keys. */
@@ -50,6 +50,7 @@ const NAMES = ['Noa', 'Yael', 'Tamar', 'Shira', 'Maya', 'Ori', 'Amit', 'Itai',
 export function generateMockRows(def: ExperimentDefinition): ResultRow[] {
   const spec = def.mock ?? { participants: 15, baseRtMs: 700, baseAccuracy: 0.85 };
   const rows: ResultRow[] = [];
+  const meanFields = meanFieldsOf(def);
 
   for (let p = 0; p < spec.participants; p++) {
     const rng = seededRandom(p * 1000 + 7);
@@ -208,12 +209,30 @@ export function generateMockRows(def: ExperimentDefinition): ResultRow[] {
           }
         }
 
+        // NUMBERS FOR THE "MEAN" CHARTS. Reading times, path deviation, tower moves and slider
+        // estimates are measured by the answer control itself, so a mock participant who only
+        // "pressed" something left them empty — and the demo chart was blank.
+        const numbers = mockNumbers({
+          def, design, spec, values: trial.values, wanted: meanFields, rng, reaction, correct,
+          has: key => stored[key] !== undefined,
+        });
+        const numeric = numericAnswer(design, trial.values, spec, rng, answered);
+        // A report scored by how many letters were right: all of them on a correct trial,
+        // some on a wrong one.
+        const credit = typedCredit(design, trial, '');
+        if (credit) {
+          numbers.text_total = credit.text_total;
+          numbers.text_matched = correct ? credit.text_total
+            : Math.max(0, Math.min(credit.text_total - 1, Math.round(credit.text_total * (0.3 + rng() * 0.45))));
+        }
+
         rows.push({
           ...base,
-          response: withheld ? NO_RESPONSE : answered,
+          response: withheld ? NO_RESPONSE : numeric ?? answered,
           is_correct: correct,
           reaction_time_ms: withheld ? null : reaction,
           ...stamp,
+          ...numbers,
           ...stored,
         });
       }
@@ -224,6 +243,107 @@ export function generateMockRows(def: ExperimentDefinition): ResultRow[] {
 }
 
 // ─── Aggregation ──────────────────────────────────────────────────────────────
+
+/** Every stored field a "mean" chart, axis or statistic averages, as rows spell it. */
+export function meanFieldsOf(def: ExperimentDefinition): string[] {
+  const found = new Set<string>();
+  const walk = (node: unknown) => {
+    if (Array.isArray(node)) { node.forEach(walk); return; }
+    if (!node || typeof node !== 'object') return;
+    const n = node as { measure?: unknown; of?: unknown };
+    if (n.measure === 'mean' && typeof n.of === 'string' && n.of !== 'response') found.add(n.of.replace(/\./g, '_'));
+    for (const v of Object.values(node)) if (v && typeof v === 'object') walk(v);
+  };
+  walk(def.dashboard);
+  return [...found];
+}
+
+/** Roughly normal, from two uniform draws. */
+function gauss(rng: () => number): number {
+  return (rng() + rng() + rng() - 1.5) * 2;
+}
+
+/**
+ * Plausible values for the stored numbers the dashboard averages. A `mock.numbers` entry
+ * says what a field looks like and `deltas` on an effect moves it; otherwise the fields the
+ * runtime's own answer controls write get a typical value, and any other "…_ms" field
+ * follows the reaction time (which already carries the effects).
+ */
+function mockNumbers(o: {
+  def: ExperimentDefinition;
+  design: TrialDesign;
+  spec: NonNullable<ExperimentDefinition['mock']>;
+  values: Record<string, unknown>;
+  wanted: string[];
+  rng: () => number;
+  reaction: number;
+  correct: boolean;
+  has: (key: string) => boolean;
+}): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const field of o.wanted) {
+    if (o.has(field)) continue;
+    let delta = 0;
+    for (const effect of o.spec.effects ?? []) {
+      if (String(valueAt(o.values, effect.factor)) !== String(effect.level)) continue;
+      delta += effect.deltas?.[field] ?? 0;
+    }
+    const given = o.spec.numbers?.[field];
+    let value: number;
+    if (given) {
+      value = given.mean + delta + gauss(o.rng) * (given.sd ?? Math.abs(given.mean) * 0.15);
+    } else if (field === 'track_max_deviation') {
+      value = Math.max(0, 0.12 + delta + (o.correct ? 0 : 0.15) + gauss(o.rng) * 0.05);
+    } else if (field === 'track_x_flips') {
+      value = Math.max(0, Math.round(0.4 + delta + o.rng() * 1.2));
+    } else if (field === 'track_initiation_ms') {
+      value = Math.max(80, 260 + delta + gauss(o.rng) * 60);
+    } else if (field === 'towers_excess') {
+      value = Math.max(0, Math.round(1.5 + delta + o.rng() * 3));
+    } else if (field === 'towers_moves' || field === 'towers_minimum') {
+      value = Math.max(1, Math.round(6 + delta + o.rng() * 4));
+    } else if (field === 'towers_illegal') {
+      value = Math.max(0, Math.round(delta + o.rng() * 1.4));
+    } else if (field.endsWith('_ms')) {
+      value = Math.max(150, o.reaction + delta);
+    } else {
+      continue;      // Nothing known about it: left empty rather than invented.
+    }
+    out[field] = Math.round(value * 1000) / 1000;
+  }
+  return out;
+}
+
+/**
+ * The number a slider or a number box would have produced. The true value where the rule
+ * names one (the mock is then right), otherwise somewhere sensible in the range, moved by
+ * any `deltas.response` an effect gives — Müller-Lyer's fins-out figure is set longer.
+ */
+function numericAnswer(
+  design: TrialDesign,
+  values: Record<string, unknown>,
+  spec: NonNullable<ExperimentDefinition['mock']>,
+  rng: () => number,
+  answered: string,
+): string | undefined {
+  const step = stepsOf(design)[0] as { kind: string; min?: unknown; max?: unknown; step?: unknown } | undefined;
+  if (!step || (step.kind !== 'slider' && step.kind !== 'number')) return undefined;
+  const lo = Number(resolve(step.min as Bound<number>, values) ?? 0);
+  const hi = Number(resolve(step.max as Bound<number>, values) ?? 100);
+  const min = Number.isFinite(lo) ? lo : 0;
+  const max = Number.isFinite(hi) && hi > min ? hi : min + 100;
+  let delta = 0;
+  for (const effect of spec.effects ?? []) {
+    if (String(valueAt(values, effect.factor)) !== String(effect.level)) continue;
+    delta += effect.deltas?.response ?? 0;
+  }
+  const truth = Number(answered);
+  const centre = (Number.isFinite(truth) && answered !== '' ? truth : spec.numbers?.response?.mean ?? (min + max) / 2) + delta;
+  const spread = spec.numbers?.response?.sd ?? (max - min) * 0.06;
+  const grain = Number(resolve(step.step as Bound<number>, values) ?? 1) || 1;
+  const value = Math.min(max, Math.max(min, Math.round((centre + gauss(rng) * spread) / grain) * grain));
+  return String(Math.round(value * 1000) / 1000);
+}
 
 /** Standard error of the mean. Always fed per-participant means, never raw trials. */
 export function sem(values: number[]): number {
@@ -725,12 +845,38 @@ export function seriesNames(chart: ChartSpec, rows: ResultRow[]): string[] {
     .sort();
 }
 
+/** Names a lecturer reads, for the numbers the runtime itself stores. */
+const FIELD_LABELS: Record<string, string> = {
+  response: 'Mean answer',
+  reading_critical_ms: 'Reading time at the critical part (ms)',
+  reading_total_ms: 'Total reading time (ms)',
+  track_max_deviation: 'Pull toward the other answer (max deviation)',
+  track_initiation_ms: 'Time to start moving (ms)',
+  track_x_flips: 'Changes of direction',
+  towers_excess: 'Moves beyond the minimum',
+  towers_moves: 'Moves',
+  towers_first_move_ms: 'Planning time before the first move (ms)',
+  towers_illegal: 'Illegal moves tried',
+  text_matched: 'Parts reported correctly',
+  perseverative: 'Perseverative errors',
+  categories_completed: 'Categories completed',
+};
+
+/** A stored field as an axis label: a known one by name, any other with its words spaced. */
+export function readableField(field: string): string {
+  const key = field.replace(/\./g, '_');
+  if (FIELD_LABELS[key]) return FIELD_LABELS[key];
+  const words = field.split('.').pop()!.replace(/_ms$/, ' (ms)').replace(/_/g, ' ')
+    .replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().trim();
+  return `Mean ${words}`;
+}
+
 /** The axis label for a measure, honouring `correctMeans` on preference tasks. */
 export function measureLabel(chart: ChartSpec, def: ExperimentDefinition): string {
   if (chart.yLabel) return chart.yLabel;
   if (chart.measure === 'meanRt') return 'RT (ms)';
   if (chart.measure === 'count') return 'Trials';
-  if (chart.measure === 'mean') return `Mean ${chart.of ?? 'response'}`;
+  if (chart.measure === 'mean') return readableField(chart.of ?? 'response');
   if (chart.measure === 'proportion') {
     const wanted = Array.isArray(chart.ofResponse) ? chart.ofResponse : [chart.ofResponse];
     return `Chose "${wanted.join('" or "')}" (%)`;

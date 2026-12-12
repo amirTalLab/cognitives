@@ -77,11 +77,23 @@ function message(error: unknown): string {
 
 /** A short, readable description of one trial, for a message that points at it. */
 function describe(trial: Trial): string {
+  // A value that is a pool item (an object) is described by its first few plain fields —
+  // left out, a trial made only of items came out as "e.g. ." and the lecturer could not
+  // tell which item was at fault.
+  const short = (v: unknown): string => {
+    if (v === null || typeof v !== 'object') return JSON.stringify(v);
+    if (Array.isArray(v)) return `[${v.slice(0, 4).map(short).join(', ')}${v.length > 4 ? ', …' : ''}]`;
+    const fields = Object.entries(v as Record<string, unknown>)
+      .filter(([, f]) => f === null || typeof f !== 'object')
+      .slice(0, 3)
+      .map(([k, f]) => `${k}: ${JSON.stringify(f)}`);
+    return `{${fields.join(', ')}${fields.length ? '' : '…'}}`;
+  };
   const parts = Object.entries(trial.values)
-    .filter(([k, v]) => !k.startsWith('__') && (typeof v !== 'object' || v === null))
+    .filter(([k]) => !k.startsWith('__'))
     .slice(0, 4)
-    .map(([k, v]) => `${k}=${JSON.stringify(v)}`);
-  return parts.length ? `(${parts.join(', ')})` : '';
+    .map(([k, v]) => `${k}=${short(v)}`);
+  return parts.length ? `(${parts.join(', ')})` : `(trial ${trial.index + 1})`;
 }
 
 function checkTrial(design: TrialDesign, stage: string, trial: Trial, practice: boolean, add: Add) {

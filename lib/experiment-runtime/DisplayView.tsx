@@ -53,6 +53,8 @@ export const LANGUAGE_KEY = '__language';
  * the task would quietly get harder for everyone.
  */
 export const POSITIONED_OFFSET = 'min(180px, 32vw)';
+/** The corners' offset in a 2×2 grid: four cells of twice this fit a phone (4 × 21vw). */
+export const GRID_OFFSET = 'min(90px, 21vw)';
 
 /**
  * Every place a `positioned` item or button can sit: the four sides, the four corners and
@@ -66,11 +68,11 @@ export const POSITIONS = [
 export type Position = typeof POSITIONS[number];
 
 /** Where a position sits, as the centre point of the item (pair it with translate(-50%,-50%)). */
-export function positionedPlace(at: unknown): { left: string; top: string } {
+export function positionedPlace(at: unknown, offset: string = POSITIONED_OFFSET): { left: string; top: string } {
   const where = String(at ?? 'center');
   const x = where.endsWith('left') ? -1 : where.endsWith('right') ? 1 : 0;
   const y = where.startsWith('top') ? -1 : where.startsWith('bottom') ? 1 : 0;
-  const along = (d: number) => (d === 0 ? '50%' : `calc(50% ${d < 0 ? '-' : '+'} ${POSITIONED_OFFSET})`);
+  const along = (d: number) => (d === 0 ? '50%' : `calc(50% ${d < 0 ? '-' : '+'} ${offset})`);
   return { left: along(x), top: along(y) };
 }
 
@@ -137,6 +139,9 @@ function ShapeView({ node, values }: { node: Extract<Display, { kind: 'shape' }>
  * Memoised on the trial's values so a re-render (a state change elsewhere) does not
  * reshuffle the array mid-trial — which would be a visible glitch during a timed display.
  */
+/** How much of the trial stage's height an array may take; the rest is for the answers. */
+const ARRAY_SHARE_OF_STAGE = 0.55;
+
 function ArrayView({ node, values }: { node: Extract<Display, { kind: 'array' }>; values: Values }) {
   const area = node.area ?? { width: 600, height: 400 };
   const seed = Number(values[SEED_KEY] ?? 1);
@@ -155,6 +160,28 @@ function ArrayView({ node, values }: { node: Extract<Display, { kind: 'array' }>
     const el = slot.current;
     const parent = el?.parentElement;
     if (!el || !parent) return;
+
+    // ON A TRIAL SCREEN, THE STAGE — the same box in every phase. Measured from the nearest
+    // parent, an array inside a stack (with a question under it) measured the stack, and
+    // an array beside the buttons measured what the buttons left: the sample and the test
+    // array of a change-detection trial came out at different scales, so every square
+    // moved. Against the stage, with a fixed share of its height left for the answers,
+    // every phase of a trial draws the array identically.
+    const stage = el.closest('[data-stage]') as HTMLElement | null;
+    if (stage) {
+      const measureStage = () => {
+        const style = getComputedStyle(stage);
+        const padX = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+        setRoom({
+          width: Math.max(160, stage.clientWidth - padX),
+          height: Math.max(160, stage.clientHeight * ARRAY_SHARE_OF_STAGE),
+        });
+      };
+      measureStage();
+      const observer = new ResizeObserver(measureStage);
+      observer.observe(stage);
+      return () => observer.disconnect();
+    }
 
     const measure = () => {
       const style = getComputedStyle(parent);
@@ -410,6 +437,15 @@ function DotsView({ node, values }: { node: Extract<Display, { kind: 'dots' }>; 
 }
 
 /** Items one after another on a fixed clock: RSVP, flicker, apparent motion. */
+/** Whether a display plays something as it mounts — a tone, a sound file or a video. */
+export function holdsSound(node: unknown): boolean {
+  if (Array.isArray(node)) return node.some(holdsSound);
+  if (!node || typeof node !== 'object') return false;
+  const kind = (node as { kind?: unknown }).kind;
+  if (kind === 'tone' || kind === 'sound' || kind === 'video') return true;
+  return Object.values(node).some(v => v !== null && typeof v === 'object' && holdsSound(v));
+}
+
 function SequenceView({ node, values }: { node: Extract<Display, { kind: 'sequence' }>; values: Values }) {
   const [setup] = useState(() => {
     let entries: { node: Display; values: Values }[] = (node.items ?? []).map(n => ({ node: n, values }));
@@ -428,11 +464,19 @@ function SequenceView({ node, values }: { node: Extract<Display, { kind: 'sequen
   });
   const layers = useRef<(HTMLDivElement | null)[]>([]);
   const shown = useRef(-2);
+  // A SOUND PLAYS WHEN ITS SLOT COMES, not when the stream starts. Every item is mounted up
+  // front so a picture lands on its exact frame — but a tone or sound starts as it mounts,
+  // so an auditory stop signal at a 250 ms delay sounded with the letter instead. Items that
+  // hold a sound are mounted only when they are reached, and again each time a repeating
+  // stream comes back to them.
+  const [audible] = useState(() => setup.entries.map(e => holdsSound(e.node)));
+  const [entered, setEntered] = useState<number[]>(() => setup.entries.map(() => 0));
 
   useFrames(elapsed => {
     const i = sequenceIndex(elapsed, setup.entries.length, setup.itemMs, setup.gapMs, !!node.repeat, !!node.hold);
     if (i === shown.current) return;
     shown.current = i;
+    if (i >= 0 && audible[i]) setEntered(prev => prev.map((n, k) => (k === i ? n + 1 : n)));
     // Straight onto the elements rather than through React state: every item is already
     // rendered, so changing which one shows costs nothing and lands on this very frame.
     layers.current.forEach((el, k) => { if (el) el.style.visibility = k === i ? 'visible' : 'hidden'; });
@@ -446,7 +490,9 @@ function SequenceView({ node, values }: { node: Extract<Display, { kind: 'sequen
         <div key={k} ref={el => { layers.current[k] = el; }}
           style={{ gridArea: '1 / 1', width: '100%', display: 'flex', justifyContent: 'center',
             visibility: k === sequenceIndex(0, setup.entries.length, setup.itemMs, setup.gapMs, !!node.repeat, !!node.hold) ? 'visible' : 'hidden' }}>
-          <DisplayView node={entry.node} values={entry.values} />
+          {audible[k]
+            ? entered[k] > 0 && <DisplayView key={entered[k]} node={entry.node} values={entry.values} />
+            : <DisplayView node={entry.node} values={entry.values} />}
         </div>
       ))}
     </div>
@@ -649,6 +695,24 @@ function GaborView({ node, values }: { node: Extract<Display, { kind: 'gabor' }>
  * The square a `spot` sits in and a `location` answer is tapped in — one formula, so the two
  * are always the same size on the same screen.
  */
+/**
+ * The longest run of text that will not wrap, in characters: each line for monospace (laid
+ * out exactly as written), otherwise the longest word — a sentence wraps between words.
+ */
+export function longestUnbroken(text: string, mono: boolean): number {
+  const parts = mono ? text.split('\n') : text.split(/\s+/);
+  return parts.reduce((n, part) => Math.max(n, part.length), 0);
+}
+
+/** The viewBox a path is drawn in, and its shape. Anything unreadable falls back to 200×200. */
+export function svgBox(viewBox: string | undefined): { viewBox: string; w: number; h: number } {
+  const n = String(viewBox ?? '').trim().split(/[\s,]+/).map(Number);
+  if (n.length === 4 && n.every(Number.isFinite) && n[2] > 0 && n[3] > 0) {
+    return { viewBox: n.join(' '), w: n[2], h: n[3] };
+  }
+  return { viewBox: '0 0 200 200', w: 200, h: 200 };
+}
+
 export function squareSide(size: number | undefined): string {
   return `min(${size ?? 320}px, 86vw, 50vh)`;
 }
@@ -746,7 +810,11 @@ export function DisplayView({ node, values }: { node: Display; values: Values })
       // Scaled by the number of characters, taking a character as roughly 0.6em, against 92%
       // of the viewport. `min` means this only ever makes text smaller.
       const asked = Number(resolve(node.size, values) ?? 40);
-      const chars = Math.max(1, String(text).length);
+      // What has to fit on one line is the longest thing that cannot wrap: the whole string
+      // for a single word, each line for monospace (kept as written), and the longest WORD
+      // for a sentence — a sentence wraps, so measuring all of it as one line shrank every
+      // question and scenario to an unreadable size on a phone.
+      const chars = Math.max(1, longestUnbroken(String(text), node.font === 'mono'));
       // 86vw, not 100: the runner pads the stage by 24px a side, so the space a stimulus
       // actually has is narrower than the window. 0.68em per character rather than 0.6,
       // because these are capitals — AMARILLO at 8 characters was the one that overflowed.
@@ -800,11 +868,23 @@ export function DisplayView({ node, values }: { node: Display; values: Values })
       // have come from the /create page — cannot put anything of its own into the page.
       // Light by default: these sit on the runtime's dark surface, where the original's
       // near-black fill on a white card would be invisible.
-      const fill = color(resolve(node.color, values) as string | undefined) || '#e5e7eb';
+      const paint = color(resolve(node.color, values) as string | undefined) || '#e5e7eb';
+      // A LINE DRAWING HAS NO AREA. Filled, a Müller-Lyer figure, a bisection line or any
+      // outline draws nothing at all — so `stroke` asks for the path to be drawn as a line,
+      // in the same colour, with no fill.
+      const stroked = node.stroke === true || node.strokeWidth !== undefined;
+      const strokeWidth = Number(resolve(node.strokeWidth, values) ?? 3);
+      // The box takes the viewBox's shape: `size` is the WIDTH, and the height follows. A
+      // wide figure in a fixed square was shrunk to fit and left as a thin strip in the
+      // middle. Never wider than the screen.
+      const box = svgBox(node.viewBox);
       return (
-        <svg width={size} height={size} viewBox={node.viewBox ?? '0 0 200 200'}
-          xmlns="http://www.w3.org/2000/svg" aria-hidden>
-          <path d={d} fill={fill} />
+        <svg width={size} height={(size * box.h) / box.w} viewBox={box.viewBox}
+          xmlns="http://www.w3.org/2000/svg" aria-hidden
+          style={{ display: 'block', maxWidth: '100%', height: 'auto' }}>
+          {stroked
+            ? <path d={d} fill="none" stroke={paint} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" />
+            : <path d={d} fill={paint} />}
         </svg>
       );
     }
@@ -920,18 +1000,33 @@ export function DisplayView({ node, values }: { node: Display; values: Values })
       return <ArrayView node={node} values={values} />;
 
     case 'positioned': {
+      // A 2×2 grid (Rogers & Monsell's task switching: the quadrant says which task) puts the
+      // corners closer, so four touching cells fit a phone: each cell is twice the offset.
+      const grid = node.grid === true;
       const style: React.CSSProperties = {
         position: 'absolute',
-        ...positionedPlace(resolve(node.at, values)),
+        ...positionedPlace(resolve(node.at, values), grid ? GRID_OFFSET : POSITIONED_OFFSET),
         transform: 'translate(-50%, -50%)',
       };
 
       return (
         <div style={{ position: 'relative', width: '100%', height: 400 }}>
-          {/* Fixation stays visible so the eyes have somewhere to be during cueing. */}
-          <div style={{ position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)' }}>
-            <div className="text-3xl text-gray-600 select-none">+</div>
-          </div>
+          {grid ? (
+            <div data-grid aria-hidden style={{
+              position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)',
+              width: `calc(4 * ${GRID_OFFSET})`, height: `calc(4 * ${GRID_OFFSET})`,
+              border: '2px solid #4b5563',
+              backgroundImage: 'linear-gradient(#4b5563, #4b5563), linear-gradient(#4b5563, #4b5563)',
+              backgroundSize: '2px 100%, 100% 2px',
+              backgroundPosition: 'center, center',
+              backgroundRepeat: 'no-repeat',
+            }} />
+          ) : (
+            /* Fixation stays visible so the eyes have somewhere to be during cueing. */
+            <div style={{ position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)' }}>
+              <div className="text-3xl text-gray-600 select-none">+</div>
+            </div>
+          )}
           <div style={style}>
             <DisplayView node={node.content} values={values} />
           </div>

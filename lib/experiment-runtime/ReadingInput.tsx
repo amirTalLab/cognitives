@@ -66,9 +66,13 @@ export function ReadingInput({ step, values, rtl, onAnswer }: {
   }, []);
 
   const mode = step.mode === 'center' ? 'center' : 'window';
+  // The SENTENCE's direction comes from the sentence, not the run's language: an English
+  // stimulus on a Hebrew run was laid out right to left, so the moving window walked
+  // backwards through it. The prompts and the button follow the run's language.
+  const textDir = /[֐-׿؀-ۿ]/.test(text) ? 'rtl' : 'ltr';
   return (
     <div data-response="reading" data-segment={shown} className="flex flex-col items-center gap-8 w-full" dir={rtl ? 'rtl' : 'ltr'}>
-      <div className="min-h-24 flex items-center justify-center px-4 text-2xl text-gray-100"
+      <div dir={shown < 0 ? undefined : textDir} className="min-h-24 flex items-center justify-center px-4 text-2xl text-gray-100"
         style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', letterSpacing: '0.02em', lineHeight: 1.8 }}>
         {shown < 0
           ? <span className="text-gray-500 text-base">{rtl ? 'לחצו רווח או הקישו כדי להתחיל' : 'Press space or tap to begin'}</span>

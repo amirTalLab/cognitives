@@ -441,16 +441,24 @@ export default function RunPage({ params }: { params: Promise<{ slug: string }> 
           {title}
         </h1>
 
-        <div className="grid grid-cols-2 gap-4 mb-6">
-          <div className="bg-gray-800 border border-gray-700 rounded-xl p-4">
-            <p className="text-3xl font-bold text-purple-400">{accuracy === null ? '—' : `${accuracy}%`}</p>
-            <p className="text-xs text-gray-500 mt-1">{rtl ? 'דיוק' : 'accuracy'}</p>
+        {/* Only what this study measured: "accuracy —" on a study with no right answer (a
+            framing choice, an opinion scale) reads as if something went wrong. */}
+        {(accuracy !== null || timed.length > 0) && (
+          <div className={`grid ${accuracy !== null && timed.length > 0 ? 'grid-cols-2' : 'grid-cols-1'} gap-4 mb-6`}>
+            {accuracy !== null && (
+              <div className="bg-gray-800 border border-gray-700 rounded-xl p-4">
+                <p className="text-3xl font-bold text-purple-400">{`${accuracy}%`}</p>
+                <p className="text-xs text-gray-500 mt-1">{rtl ? 'דיוק' : 'accuracy'}</p>
+              </div>
+            )}
+            {timed.length > 0 && (
+              <div className="bg-gray-800 border border-gray-700 rounded-xl p-4">
+                <p className="text-3xl font-bold text-purple-400">{meanRt}</p>
+                <p className="text-xs text-gray-500 mt-1">{rtl ? 'זמן תגובה ממוצע (מ״ש)' : 'mean RT (ms)'}</p>
+              </div>
+            )}
           </div>
-          <div className="bg-gray-800 border border-gray-700 rounded-xl p-4">
-            <p className="text-3xl font-bold text-purple-400">{meanRt}</p>
-            <p className="text-xs text-gray-500 mt-1">{rtl ? 'זמן תגובה ממוצע (מ״ש)' : 'mean RT (ms)'}</p>
-          </div>
-        </div>
+        )}
 
         <p className="text-xs text-gray-600">{rows.length} {rtl ? 'ניסיונות' : 'trials'}</p>
         <SaveNotice rtl={rtl} />
@@ -517,16 +525,22 @@ function StageIntro({ block, rtl, onDone }: {
     return () => clearTimeout(timer);
   }, [block.autoAdvanceMs]);
 
+  // Filled in from the block's own values. A block in a group says what THIS repetition is —
+  // "EVEN numbers: press {map.even}" in SNARC's second block, where the keys swap — and shown
+  // raw, the participant read the braces and could not know which key was which.
+  const said = (text: { en: string; he: string }) =>
+    String(resolve(rtl ? text.he : text.en, block.context ?? {}) ?? '');
+
   return (
     <main style={{ height: '100dvh' }} className="bg-[#0f172a] flex flex-col items-center justify-center gap-8 px-6">
       <div className="text-center max-w-xl" dir={rtl ? 'rtl' : 'ltr'}>
         <Check className="w-10 h-10 text-purple-400 mx-auto mb-4" />
         {block.title && (
-          <h2 className="text-3xl font-bold text-gray-100 mb-3">{rtl ? block.title.he : block.title.en}</h2>
+          <h2 className="text-3xl font-bold text-gray-100 mb-3">{said(block.title)}</h2>
         )}
         {block.instructions && (
           <p className="text-gray-300 leading-relaxed whitespace-pre-line">
-            {rtl ? block.instructions.he : block.instructions.en}
+            {said(block.instructions)}
           </p>
         )}
       </div>

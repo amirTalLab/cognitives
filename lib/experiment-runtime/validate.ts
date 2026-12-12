@@ -243,8 +243,25 @@ const ADDRESSABLE = /^(https?:|data:|blob:|\/)/;
  * the sum of their draws. Counting a stratified draw as `sample` would report DRM's
  * fifty-item recognition test as two trials.
  */
-function levelCount(f: Factor, pools: ExperimentDefinition['pools']): number {
+function levelCount(
+  f: Factor,
+  pools: ExperimentDefinition['pools'],
+  /** Items a name in braces may stand for — the participant's assigned condition. */
+  scope: Record<string, unknown[]> = {},
+): number {
   if (f.levels) return f.levels.length;
+
+  // A list inside the item this participant was assigned — "{group.items}" — has as many
+  // levels as that list, which may differ between conditions; the smallest is the safe count.
+  // Counted as 1 before, so an eight-sentence reading study was warned it had one trial.
+  if (typeof f.from === 'string' && /^\{.+\}$/.test(f.from)) {
+    const [head, ...rest] = f.from.slice(1, -1).split('.');
+    const lengths = (scope[head] ?? []).map(item => {
+      const list = rest.reduce<unknown>((a, k) => (a as Record<string, unknown>)?.[k], item);
+      return Array.isArray(list) ? list.length : typeof list === 'string' ? list.length : 0;
+    }).filter(n => n > 0);
+    if (lengths.length) return f.sample ? Math.min(f.sample, Math.min(...lengths)) : Math.min(...lengths);
+  }
 
   const drawSize = (name: string, sample?: number, per?: string): number => {
     const pool = pools?.[name];
@@ -678,6 +695,11 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
         if (!isObj(entry)) return bad(`Stage #${i + 1}`, 'an object');
 
         // A plain block, or a group that repeats its own blocks once per drawn item.
+        // A list of blocks with no "forEach" is a group missing its one key — checked as a
+        // block it got five errors about a trial it never had, none naming the real slip.
+        if (entry.forEach === undefined && Array.isArray(entry.stages)) {
+          return err(`Stage #${i + 1} holds a list of blocks ("stages") but no "forEach": a group of blocks repeats once per item of a pool, named by "forEach" (with "as" naming the item). Give "forEach": "<pool name>", or list the blocks directly in "stages".`);
+        }
         if (entry.forEach === undefined) return checkStage(entry, `#${i + 1}`);
 
         const at = `Stage group #${i + 1}`;
@@ -913,7 +935,8 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
   // the sample — not the sample.
   const cells = def.factors
     .filter(isCrossed)
-    .reduce((n, f) => n * levelCount(f, def.pools), 1);
+    .reduce((n, f) => n * levelCount(f, def.pools,
+      def.assign && def.pools?.[def.assign.pool] ? { [def.assign.as]: def.pools[def.assign.pool] } : {}), 1);
   const total = cells * def.repetitions;
   if (total === 0) err('The design produces no trials.');
   // Only where this block IS the session. In a multi-block experiment the first block is
@@ -1033,8 +1056,12 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
     // the reference is checked with every other one, and an empty list at run time falls
     // back to whatever `options` holds.
     if (step.kind === 'choice' && !step.optionsFrom) {
-      if (timeoutPhases.has(step.phase) ? step.options.length < 1 : step.options.length < 2) {
-        err(timeoutPhases.has(step.phase)
+      // One button is fine where nothing is scored: an information screen's Continue, a
+      // "ready?" screen, a simple reaction-time task. Only a SCORED single button with no
+      // timeout is a mistake — there is no way to answer it wrongly.
+      const unscored = (def.trial.correct as { kind?: string } | undefined)?.kind === 'none';
+      if (timeoutPhases.has(step.phase) || unscored ? step.options.length < 1 : step.options.length < 2) {
+        err(timeoutPhases.has(step.phase) || unscored
           ? `The choice in phase "${step.phase}" has no options.`
           : `The choice in phase "${step.phase}" has fewer than two options. A single "go" button needs "timeoutMs" on that phase, so that not pressing is also an answer.`);
       }

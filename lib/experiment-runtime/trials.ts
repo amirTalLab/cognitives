@@ -492,6 +492,9 @@ export function planStages(
     ({ ...stage, pools: { ...def.pools, ...stage.pools } });
 
   for (const entry of def.stages ?? []) {
+    // A group whose "forEach" is missing is not a block either: it has no trial of its own,
+    // and planning it as one threw. Skipped here; the validator names the slip.
+    if (!isStageGroup(entry) && Array.isArray((entry as { stages?: unknown }).stages)) continue;
     if (!isStageGroup(entry)) {
       blocks.push({
         design: withPools(entry),
@@ -746,6 +749,30 @@ export function correctRuleFor(
   if (!('sets' in correct)) return correct;
   const chosen = String(lookup(correct.by, trial.values));
   return correct.sets[chosen] ?? Object.values(correct.sets)[0] ?? { kind: 'none' };
+}
+
+/**
+ * Partial credit for a typed answer, where the rule asks for it: how many of the target's
+ * letters (or words) were given IN THEIR PLACE. Sperling's measure is letters reported, not
+ * rows reported perfectly — "KLBX" for "KLBT" is three of four, and all-or-nothing scoring
+ * charts a different, harsher measure. Stored as text_matched / text_total so a "mean"
+ * chart can average it; the trial's correctness is still whether ALL of it matched.
+ */
+export function typedCredit(
+  def: TrialDesign,
+  trial: Trial,
+  response: string,
+): { text_matched: number; text_total: number } | null {
+  const rule = correctRuleFor(def.trial.correct, trial);
+  if (rule.kind !== 'textMatch' || !rule.count) return null;
+  const norm = (s: string) => s.trim().toLowerCase();
+  const target = norm(String(lookup(rule.factor, trial.values) ?? ''));
+  const given = norm(response);
+  const split = (s: string) => (rule.count === 'words' ? s.split(/\s+/).filter(Boolean) : [...s.replace(/\s+/g, '')]);
+  const want = split(target);
+  const got = split(given);
+  const matched = want.reduce((n, part, i) => n + (got[i] === part ? 1 : 0), 0);
+  return { text_matched: matched, text_total: want.length };
 }
 
 /**

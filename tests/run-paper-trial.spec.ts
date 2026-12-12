@@ -1,0 +1,272 @@
+import { test, expect, Page } from '@playwright/test';
+
+// What a ten-paper trial of the building system found on screen (docs/PAPER-TRIAL-FINDINGS.md),
+// each checked in a browser at phone size so it stays fixed: long text wraps instead of
+// shrinking, line drawings show, a sound in a sequence plays in its own slot, a block's intro
+// names its own values, an English sentence reads left to right on a Hebrew run, a stimulus
+// stays in place when the answer buttons arrive, and the thank-you screen shows only what
+// was measured.
+
+const PHONE = { width: 390, height: 844 };
+type Def = Record<string, unknown> & { slug: string };
+
+const common = {
+  version: 1, title: 'Trial', titleHe: 'ניסוי', category: 'ATTENTION',
+  instructions: { en: 'Go.', he: 'קדימה.' },
+  repetitions: 1,
+};
+const twoButtons = { kind: 'choice', options: [{ value: 'a', label: 'A', labelHe: 'א' }, { value: 'b', label: 'B', labelHe: 'ב' }] };
+
+async function open(page: Page, def: Def, language: 'en' | 'he' = 'en') {
+  const saved: Record<string, unknown>[] = [];
+  await page.route('**/rest/v1/**', route => {
+    if (route.request().method() !== 'GET') saved.push(JSON.parse(route.request().postData() ?? '{}'));
+    return route.fulfill({ status: 201, contentType: 'application/json', body: '[]' });
+  });
+  await page.addInitScript(d => {
+    try { sessionStorage.setItem('cognitives_preview_definitions', JSON.stringify({ [d.slug]: d })); } catch { /* opaque */ }
+  }, def);
+  await page.setViewportSize(PHONE);
+  await page.goto(`/run/${def.slug}`);
+  if (language === 'en') await page.getByRole('button', { name: 'English' }).click();
+  await page.getByPlaceholder(/שם|Name/).fill('E2E Tester');
+  await page.getByRole('button', { name: /התחלה|Begin/ }).click();
+  return saved;
+}
+
+test('a long sentence wraps at a readable size; a single long word still fits the screen', async ({ page }) => {
+  test.setTimeout(60_000);
+  const sentence = 'Imagine that the country is preparing for the outbreak of an unusual disease, which is expected to kill 600 people.';
+  await open(page, {
+    ...common, slug: 'e2eWrap',
+    factors: [{ name: 'w', levels: ['one'] }],
+    trial: {
+      phases: [{ name: 'ask', display: { kind: 'stack', items: [
+        { kind: 'text', text: sentence, size: 22 },
+        { kind: 'text', text: 'Supercalifragilisticexpialidocious', size: 96 },
+      ] }, awaitsResponse: true }],
+      response: twoButtons, correct: { kind: 'none' },
+    },
+    store: [], dashboard: { charts: [{ title: 'n', groupBy: 'w', measure: 'count' }] },
+  });
+  const long = page.getByText(sentence);
+  await expect(long).toBeVisible({ timeout: 15_000 });
+  const size = await long.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+  expect(size).toBe(22);
+  const box = (await long.boundingBox())!;
+  expect(box.width).toBeLessThanOrEqual(PHONE.width);
+  expect(box.height).toBeGreaterThan(size * 2);          // it wrapped onto several lines
+
+  const word = page.getByText('Supercalifragilisticexpialidocious');
+  const w = (await word.boundingBox())!;
+  expect(w.x).toBeGreaterThanOrEqual(0);
+  expect(w.x + w.width).toBeLessThanOrEqual(PHONE.width);
+  expect(w.height).toBeLessThan(80);                     // one line, shrunk to fit
+});
+
+test('a figure made of lines is drawn, in the viewBox\'s shape, no wider than the phone', async ({ page }) => {
+  test.setTimeout(60_000);
+  await open(page, {
+    ...common, slug: 'e2eLines',
+    factors: [{ name: 'w', levels: ['one'] }],
+    trial: {
+      phases: [{ name: 'look', display: {
+        kind: 'svgPath', viewBox: '0 0 400 120', size: 500,
+        // Müller-Lyer, fins out — never closed, so autofix draws it as lines.
+        d: 'M 60 60 L 340 60 M 60 60 L 30 30 M 60 60 L 30 90 M 340 60 L 370 30 M 340 60 L 370 90',
+      }, awaitsResponse: true }],
+      response: twoButtons, correct: { kind: 'none' },
+    },
+    store: [], dashboard: { charts: [{ title: 'n', groupBy: 'w', measure: 'count' }] },
+  });
+  const path = page.locator('main svg path').first();
+  await expect(path).toBeAttached({ timeout: 15_000 });
+  expect(await path.getAttribute('fill')).toBe('none');
+  expect(await path.getAttribute('stroke')).toBeTruthy();
+  const svg = (await page.locator('main svg').first().boundingBox())!;
+  expect(svg.width).toBeLessThanOrEqual(PHONE.width);
+  expect(svg.width).toBeGreaterThan(200);
+  expect(svg.width / svg.height).toBeCloseTo(400 / 120, 1);
+});
+
+test('a tone inside a sequence sounds in its own slot, not when the sequence starts', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.addInitScript(() => {
+    const w = window as unknown as { __beeps: number[]; AudioContext: { prototype: { createOscillator: () => { start: (t?: number) => void } } } };
+    w.__beeps = [];
+    const proto = w.AudioContext.prototype;
+    const real = proto.createOscillator;
+    proto.createOscillator = function (this: unknown) {
+      const osc = real.call(this);
+      const start = osc.start.bind(osc);
+      osc.start = (when?: number) => { w.__beeps.push(performance.now()); return start(when); };
+      return osc;
+    };
+  });
+  await open(page, {
+    ...common, slug: 'e2eSeqTone',
+    factors: [{ name: 'letter', levels: ['X'] }],
+    trial: {
+      phases: [
+        { name: 'fix', display: { kind: 'fixation' }, durationMs: 400 },
+        { name: 'go', awaitsResponse: true, startsClock: true, timeoutMs: 1500, display: {
+          kind: 'sequence', hold: true, itemMs: 300, items: [
+            { kind: 'text', text: '{letter}', size: 60 },
+            { kind: 'stack', items: [{ kind: 'text', text: '{letter}', size: 60, color: 'red' }, { kind: 'tone', frequency: 750, durationMs: 100 }] },
+          ],
+        } },
+      ],
+      response: { kind: 'choice', options: [{ value: 'X', label: 'X' }, { value: 'O', label: 'O' }] },
+      correct: { kind: 'none' },
+    },
+    store: ['letter'], dashboard: { charts: [{ title: 'n', groupBy: 'letter', measure: 'count' }] },
+  });
+  const shown = await page.waitForFunction(() => {
+    const el = [...document.querySelectorAll('main [data-display="sequence"] > div')][0] as HTMLElement | undefined;
+    return el && el.style.visibility === 'visible' && el.textContent === 'X' ? performance.now() : null;
+  }, null, { timeout: 15_000, polling: 'raf' }).then(h => h.jsonValue() as Promise<number>);
+  await page.waitForTimeout(900);
+  const beeps = await page.evaluate(() => (window as unknown as { __beeps: number[] }).__beeps);
+  expect(beeps).toHaveLength(1);
+  const after = beeps[0] - shown;
+  expect(after).toBeGreaterThan(200);
+  expect(after).toBeLessThan(450);
+});
+
+test('a block in a group names its own values in its intro, after a one-button information screen', async ({ page }) => {
+  test.setTimeout(90_000);
+  const block = {
+    name: 'parity',
+    title: { en: 'Block: even on {map.even}', he: 'זוגי: {map.even}' },
+    instructions: { en: 'EVEN numbers: press {map.even}. ODD numbers: press {map.odd}.', he: 'זוגי: {map.even}' },
+    factors: [{ name: 'digit', levels: ['2'] }], repetitions: 1,
+    trial: {
+      phases: [{ name: 'show', display: { kind: 'text', text: '{digit}', size: 60 }, awaitsResponse: true }],
+      response: { kind: 'choice', options: [{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }] },
+      correct: { kind: 'none' },
+    },
+    store: ['digit'],
+  };
+  await open(page, {
+    ...common, slug: 'e2eGroupIntro',
+    pools: { maps: [{ even: 'LEFT', odd: 'RIGHT' }, { even: 'RIGHT', odd: 'LEFT' }] },
+    factors: [{ name: 'note', levels: ['ready'] }],
+    trial: {
+      phases: [{ name: 'read', display: { kind: 'text', text: 'Two blocks follow; the keys swap.' }, awaitsResponse: true }],
+      response: { kind: 'choice', options: [{ value: 'ok', label: 'Continue', labelHe: 'המשך' }] },
+      correct: { kind: 'none' },
+    },
+    store: [],
+    stages: [{ forEach: 'maps', as: 'map', stages: [block] }],
+    dashboard: { charts: [{ title: 'n', groupBy: 'digit', measure: 'count' }] },
+  });
+  await page.getByRole('button', { name: 'Continue' }).click({ timeout: 15_000 });
+  const seen: string[] = [];
+  for (let i = 0; i < 2; i++) {
+    const intro = page.getByText(/EVEN numbers: press/);
+    await expect(intro).toBeVisible({ timeout: 15_000 });
+    const text = await intro.innerText();
+    expect(text).not.toContain('{');
+    expect(text).toMatch(/press (LEFT|RIGHT)\. ODD numbers: press (LEFT|RIGHT)\./);
+    await expect(page.getByRole('heading', { name: /Block: even on (LEFT|RIGHT)/ })).toBeVisible();
+    seen.push(text);
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('button', { name: 'Left' }).click({ timeout: 15_000 });
+  }
+  expect(seen[0]).not.toBe(seen[1]);                    // the keys swapped
+});
+
+test('an English sentence reads left to right on a Hebrew run', async ({ page }) => {
+  test.setTimeout(60_000);
+  await open(page, {
+    ...common, slug: 'e2eReadDir',
+    factors: [{ name: 'w', levels: ['one'] }],
+    trial: {
+      phases: [{ name: 'read', display: { kind: 'blank' }, awaitsResponse: true }],
+      response: { kind: 'reading', text: 'The key / to the cabinets / was / rusty.', critical: 2 },
+      correct: { kind: 'none' },
+    },
+    store: [], dashboard: { charts: [{ title: 'n', groupBy: 'w', measure: 'count' }] },
+  }, 'he');
+  const area = page.locator('[data-response="reading"]');
+  await expect(area).toBeVisible({ timeout: 15_000 });
+  await page.keyboard.press('Space');
+  await expect(area.locator('[data-current]')).toHaveText('The key');
+  const first = (await area.locator('[data-current]').boundingBox())!;
+  await page.keyboard.press('Space');
+  await expect(area.locator('[data-current]')).toHaveText('to the cabinets');
+  const second = (await area.locator('[data-current]').boundingBox())!;
+  // Left to right: the second part is to the right of the first, or on the next line.
+  expect(second.x > first.x || second.y > first.y + 5).toBe(true);
+});
+
+test('a stimulus stays in place when the answer buttons arrive', async ({ page }) => {
+  test.setTimeout(60_000);
+  await open(page, {
+    ...common, slug: 'e2eStable',
+    factors: [{ name: 'side', levels: ['top-left'] }],
+    trial: {
+      phases: [
+        { name: 'sample', durationMs: 1500, display: { kind: 'array', count: 4, item: { kind: 'shape', shape: 'square', size: 30, color: 'red' }, area: { width: 400, height: 300 } } },
+        { name: 'cue', durationMs: 1500, display: { kind: 'positioned', at: '{side}', content: { kind: 'shape', shape: 'circle', size: 30 } } },
+        { name: 'test', awaitsResponse: true, display: { kind: 'stack', items: [
+          { kind: 'array', count: 4, item: { kind: 'shape', shape: 'square', size: 30, color: 'red' }, area: { width: 400, height: 300 } },
+        ] } },
+      ],
+      response: { kind: 'choice', options: [{ value: 'same', label: 'Same' }, { value: 'different', label: 'Different' }] },
+      correct: { kind: 'none' },
+    },
+    store: [], dashboard: { charts: [{ title: 'n', groupBy: 'side', measure: 'count' }] },
+  });
+  const spots = () => page.evaluate(() => [...document.querySelectorAll('main [data-display="array"] svg, main svg')]
+    .slice(0, 4).map(el => { const r = el.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y)]; }));
+  await expect(page.locator('main svg').first()).toBeVisible({ timeout: 15_000 });
+  await page.waitForTimeout(300);
+  const sample = await spots();
+  // The buttons' space is held, invisible and untouchable, while they are not yet shown.
+  await expect(page.locator('[data-response-space]')).toHaveCount(1);
+  expect(await page.locator('main button').count()).toBe(0);    // no hidden buttons either
+  await expect(page.getByRole('button', { name: 'Same' })).toBeVisible({ timeout: 10_000 });
+  await page.waitForTimeout(300);
+  const after = await spots();
+  expect(after).toEqual(sample);
+});
+
+test('the thank-you screen shows only what the study measured', async ({ page }) => {
+  test.setTimeout(60_000);
+  await open(page, {
+    ...common, slug: 'e2eThanks',
+    factors: [{ name: 'frame', levels: ['gain'] }],
+    trial: {
+      phases: [{ name: 'choose', display: { kind: 'text', text: 'Program A or B?' }, awaitsResponse: true }],
+      response: twoButtons, correct: { kind: 'none' },
+    },
+    store: ['frame'], dashboard: { charts: [{ title: 'A', groupBy: 'frame', measure: 'proportion', ofResponse: 'a' }] },
+  });
+  await page.getByRole('button', { name: /^A/ }).click({ timeout: 15_000 });
+  await expect(page.getByRole('heading', { name: /thank you/i })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('accuracy', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('mean RT (ms)')).toBeVisible();
+});
+
+test('a 2×2 grid is drawn around the positions, and fits the phone', async ({ page }) => {
+  test.setTimeout(60_000);
+  await open(page, {
+    ...common, slug: 'e2eGrid',
+    factors: [{ name: 'at', levels: ['top-right'] }],
+    trial: {
+      phases: [{ name: 'show', awaitsResponse: true, display: { kind: 'positioned', grid: true, at: '{at}', content: { kind: 'text', text: 'G7', size: 32 } } }],
+      response: twoButtons, correct: { kind: 'none' },
+    },
+    store: [], dashboard: { charts: [{ title: 'n', groupBy: 'at', measure: 'count' }] },
+  });
+  const grid = page.locator('[data-grid]');
+  await expect(grid).toBeVisible({ timeout: 15_000 });
+  const g = (await grid.boundingBox())!;
+  expect(g.x).toBeGreaterThanOrEqual(0);
+  expect(g.x + g.width).toBeLessThanOrEqual(PHONE.width);
+  const item = (await page.getByText('G7').boundingBox())!;
+  // In the top-right cell.
+  expect(item.x).toBeGreaterThan(g.x + g.width / 2);
+  expect(item.y + item.height).toBeLessThan(g.y + g.height / 2);
+});

@@ -86,6 +86,14 @@ export function autofix(input: ExperimentDefinition): AutofixResult {
         }
       }
       if (d.kind === 'text' && typeof d.text === 'number') { d.text = String(d.text); }
+      // A path that is never closed is a line drawing — filled, it draws nothing (a line has
+      // no area) or the wrong thing (a V filled is a triangle). Only a literal path can be
+      // read; one bound to an item is left as written.
+      if (d.kind === 'svgPath' && typeof d.d === 'string' && d.d.trim() !== '' && !d.d.includes('{')
+        && !/[zZ]/.test(d.d) && d.stroke === undefined && d.strokeWidth === undefined) {
+        d.stroke = true;
+        note(`${at}: the path is never closed, so it is drawn as lines ("stroke": true).`);
+      }
       if ((d.kind === 'stack' || d.kind === 'row' || d.kind === 'overlay') && d.items === undefined && Array.isArray(d.children)) {
         d.items = d.children; delete d.children;
         note(`${at}: "children" read as "items".`);
@@ -167,6 +175,29 @@ export function autofix(input: ExperimentDefinition): AutofixResult {
   fixTrial(def.trial, 'Trial');
   for (const entry of Array.isArray(def.stages) ? def.stages : []) {
     if (!entry || typeof entry !== 'object') continue;
+    // A group of blocks names the pool it repeats over with "forEach". "pool", "over" or
+    // "each" naming a real pool can only have meant that.
+    const group = entry as unknown as Record<string, unknown>;
+    if (group.forEach === undefined && Array.isArray(group.stages)) {
+      for (const alt of ['pool', 'over', 'each', 'repeatOver', 'for']) {
+        const name = group[alt];
+        if (typeof name === 'string' && def.pools && Object.prototype.hasOwnProperty.call(def.pools, name)) {
+          group.forEach = name; delete group[alt];
+          note(`A group of blocks: "${alt}" read as "forEach".`);
+          break;
+        }
+      }
+    }
+    if (group.forEach !== undefined && Array.isArray(group.stages) && group.as === undefined) {
+      // Not "name": that is the group's own label, not the item's.
+      for (const alt of ['item', 'itemName', 'var']) {
+        if (typeof group[alt] === 'string') {
+          group.as = group[alt]; delete group[alt];
+          note(`A group of blocks: "${alt}" read as "as".`);
+          break;
+        }
+      }
+    }
     const inner = (entry as { stages?: unknown }).stages;
     const blocks = Array.isArray(inner) ? inner : [entry];
     for (const block of blocks) {

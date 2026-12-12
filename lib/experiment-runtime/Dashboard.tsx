@@ -164,15 +164,15 @@ function ChartView({ chart, def, rows, revealed }: {
           {/* Drawn first and always, like the bars: dashed and muted, because it is the
               paper's reported course rather than anything measured in this room. */}
           {showOriginal && (
-            <Line type="monotone" dataKey={ORIGINAL_KEY} name={originalLabel} stroke="#6b7280"
+            <Line type="linear" dataKey={ORIGINAL_KEY} name={originalLabel} stroke="#6b7280"
               strokeWidth={2} strokeDasharray="6 4" dot={{ r: 3 }} connectNulls />
           )}
           {revealed && (series.length
             ? series.map((s, i) => (
-                <Line key={s} type="monotone" dataKey={s} name={s}
+                <Line key={s} type="linear" dataKey={s} name={s}
                   stroke={SERIES_COLORS[i % SERIES_COLORS.length]} strokeWidth={2} dot={{ r: 4 }} />
               ))
-            : <Line type="monotone" dataKey="value" name={label} stroke="#a78bfa" strokeWidth={2} dot={{ r: 4 }} />)}
+            : <Line type="linear" dataKey="value" name={label} stroke="#a78bfa" strokeWidth={2} dot={{ r: 4 }} />)}
         </LineChart>
       </ResponsiveContainer>
       {chart.original && (
