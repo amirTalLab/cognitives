@@ -345,6 +345,20 @@ function numericAnswer(
   return String(Math.round(value * 1000) / 1000);
 }
 
+/**
+ * A chart value, rounded for display without losing the measure. One decimal suits reaction
+ * times and percentages, but a measure that lives between 0 and 1 — path deviation, a
+ * proportion — came out as 0.1 or 0.2 for every group, and a bar equal to the axis's lowest
+ * tick was drawn with no height at all. Small numbers keep three significant figures.
+ */
+export function tidy(n: number): number {
+  if (!Number.isFinite(n) || n === 0) return n;
+  if (Math.abs(n) >= 100) return Math.round(n * 10) / 10;
+  const digits = 3 - Math.ceil(Math.log10(Math.abs(n)));
+  const f = 10 ** Math.max(1, digits);
+  return Math.round(n * f) / f;
+}
+
 /** Standard error of the mean. Always fed per-participant means, never raw trials. */
 export function sem(values: number[]): number {
   if (values.length < 2) return 0;
@@ -603,11 +617,11 @@ export function aggregate(chart: ChartSpec, allRows: ResultRow[]): ChartPoint[] 
         : 0;
 
       if (series === null) {
-        point.value = Math.round(mean * 10) / 10;
-        point.sem = Math.round(sem(byParticipant) * 10) / 10;
+        point.value = tidy(mean);
+        point.sem = tidy(sem(byParticipant));
       } else {
-        point[series] = Math.round(mean * 10) / 10;
-        point[`${series}__sem`] = Math.round(sem(byParticipant) * 10) / 10;
+        point[series] = tidy(mean);
+        point[`${series}__sem`] = tidy(sem(byParticipant));
       }
     }
 
@@ -825,8 +839,8 @@ export function aggregateXY(chart: ChartSpec, allRows: ResultRow[]): XYPoint[] {
       points.push({
         group,
         series: series === NO_SERIES ? '' : series,
-        x: Math.round(x * 10) / 10,
-        y: Math.round(y * 10) / 10,
+        x: tidy(x),
+        y: tidy(y),
       });
     }
   }

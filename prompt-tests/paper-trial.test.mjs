@@ -299,3 +299,55 @@ test('stroke, a grid and a Hebrew hint are accepted as written', () => {
   assert.deepEqual(errors(def), []);
   void buildTrials;
 });
+
+// ── What the re-run of the ten papers found in the fixes themselves ──────────
+
+test('a partial-credit report can be charted: text_matched counts as stored', () => {
+  const def = base({ factors: [{ name: 'row', levels: ['KLBT'] }], store: ['row'],
+    dashboard: { charts: [{ title: 'Letters', groupBy: 'row', measure: 'mean', of: 'text_matched' }] } });
+  def.trial.phases[1].display = { kind: 'text', text: '{row}' };
+  def.trial.response = { kind: 'text' };
+  def.trial.correct = { by: 'row', sets: { KLBT: { kind: 'textMatch', factor: 'row', count: 'characters' } } };
+  assert.equal(warnings(def).filter(w => /text_matched/.test(w)).length, 0, warnings(def).join('\n'));
+  // Without "count" the field is never written, and the warning is right.
+  def.trial.correct = { kind: 'textMatch', factor: 'row' };
+  assert.equal(warnings(def).filter(w => /text_matched/.test(w)).length, 1);
+});
+
+test('an information screen is not warned about its reaction time; a real question still is', () => {
+  const info = base({ factors: [{ name: 'note', levels: ['ready'] }], repetitions: 1, store: [] });
+  info.trial = {
+    phases: [{ name: 'read', display: { kind: 'text', text: 'Next block.' }, awaitsResponse: true }],
+    response: { kind: 'choice', options: [{ value: 'ok', label: 'Continue' }] },
+    correct: { kind: 'none' },
+  };
+  info.dashboard = { charts: [{ title: 'n', groupBy: 'note', measure: 'count' }] };
+  const clock = d => warnings(d).filter(w => /reaction-time clock/.test(w)).length;
+  assert.equal(clock(info), 0);
+  const question = structuredClone(info);
+  question.trial.response.options.push({ value: 'no', label: 'No' });
+  assert.equal(clock(question), 1);
+});
+
+test('a between-subjects question asked once is not "too few trials"', () => {
+  const def = base({ factors: [{ name: 'q', levels: ['one'] }], repetitions: 1, store: ['group.frame'],
+    assign: { pool: 'frames', as: 'group' }, pools: { frames: [{ frame: 'gain' }, { frame: 'loss' }] } });
+  def.trial.phases[1].display = { kind: 'text', text: '{group.frame}' };
+  def.trial.correct = { kind: 'none' };
+  assert.equal(warnings(def).filter(w => /Only 1 trials/.test(w)).length, 0);
+  delete def.assign; delete def.pools;
+  def.trial.phases[1].display = { kind: 'text', text: 'Q' };
+  def.store = [];
+  assert.equal(warnings(def).filter(w => /Only 1 trials/.test(w)).length, 1);
+});
+
+test('chart values keep small measures: three significant figures below 100, one decimal above', async () => {
+  const { tidy } = await import('../lib/experiment-runtime/aggregate.ts');
+  assert.equal(tidy(0.12345), 0.123);
+  assert.equal(tidy(0.0456), 0.0456);
+  assert.equal(tidy(2.876), 2.88);
+  assert.equal(tidy(33.3333), 33.3);
+  assert.equal(tidy(512.34), 512.3);
+  assert.equal(tidy(-0.5), -0.5);
+  assert.equal(tidy(0), 0);
+});

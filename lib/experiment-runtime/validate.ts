@@ -942,7 +942,9 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
   // Only where this block IS the session. In a multi-block experiment the first block is
   // often a short warm-up — DRM's is three practice words — and calling that too few trials
   // to show an effect would be advice about the wrong thing.
-  else if (total < 8 && !def.stages?.length) {
+  // Nor where each person is ONE condition of a between-subjects design: a framing question
+  // asked once is the whole study, and the effect is read across people, not trials.
+  else if (total < 8 && !def.stages?.length && !(def.assign && total === 1)) {
     warn(`Only ${total} trials — too few to show an effect reliably.`);
   }
   else if (total > MAX_TRIALS) {
@@ -998,7 +1000,14 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
   } else if (!passive && responsePhases.length === 0) {
     err('No phase collects a response.');
   }
-  if (!passive && !def.trial.phases.some(p => p.startsClock)) {
+  // An information screen — one Continue button, nothing scored — times nothing worth a
+  // warning: there is no reaction time anyone will read.
+  const infoScreen = soleRule?.kind === 'none'
+    && (Array.isArray(def.trial.response) ? def.trial.response : [def.trial.response])
+      .every(r => (r as { kind?: string }).kind === 'choice'
+        && Array.isArray((r as { options?: unknown[] }).options)
+        && ((r as { options: unknown[] }).options.length <= 1));
+  if (!passive && !infoScreen && !def.trial.phases.some(p => p.startsClock)) {
     warn('No phase starts the reaction-time clock, so RT will be measured from the response phase.');
   }
   if (passive && soleRule?.kind !== 'none') {
@@ -1393,6 +1402,9 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
     ...(steps.some(s => s.kind === 'towers') ? TOWER_FIELDS : []),
     ...(steps.some(s => s.kind === 'reading') ? READING_FIELDS : []),
     ...(def.factors.some(f => f.switchAfter) ? ['perseverative', 'categories_completed'] : []),
+    // A typed report scored by how many letters were right stores the count (trials.ts).
+    ...(('sets' in def.trial.correct ? Object.values(def.trial.correct.sets) : [def.trial.correct])
+      .some(r => r?.kind === 'textMatch' && !!(r as { count?: unknown }).count) ? ['text_matched', 'text_total'] : []),
   ];
   const trackFields = tracked.some(t => t.kind === 'choice' && (t as { track?: unknown }).track === true) ? TRACK_FIELDS : [];
   const stored = [...available, ...def.store, ...laterAnswers, ...trackFields, ...towerFields].map(s => s.replace(/\./g, '_'));

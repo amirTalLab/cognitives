@@ -749,6 +749,12 @@ export type ResponseSpec =
        * choosing the same cards produce the same string.
        */
       optionsFrom?: string;
+      /**
+       * "row" (default) in reading order; "column" stacked; "sides" two buttons at the
+       * screen's left and right edges, in that order in every language — for answers given
+       * by side. A pair valued "left"/"right" is always laid out left first, whatever the
+       * language; "positioned" places each button at its option's `at`.
+       */
       layout?: 'row' | 'column' | 'sides' | 'positioned';
       /**
        * Record the pointer's path from the moment this question appears until the answer —

@@ -1108,10 +1108,20 @@ function ResponseView({ step, values, rtl, onAnswer, highlight, deadlineMs }: {
 
   if (step.kind === 'choice') {
     const wide = step.layout === 'column';
+    // BUTTONS THAT MEAN A SIDE ARE ON THAT SIDE. In reading order a Hebrew run put "Left"
+    // on the right and "Right" on the left — wrong for every task answered by side (task
+    // switching, SNARC, Simon, flanker). A pair valued left/right, or the "sides" layout,
+    // is laid out left to right in every language, "left" first; "sides" also pushes the
+    // two to the screen's edges, as two hands on two keys would be.
+    const valueOf = (o: typeof options[number]) => String(resolve(o.value, values) ?? o.value).toLowerCase();
+    const sided = options.length === 2 && options.some(o => valueOf(o) === 'left') && options.some(o => valueOf(o) === 'right');
+    const spatial = step.layout === 'sides' || sided;
+    const ordered = sided ? [...options].sort((a, b) => (valueOf(a) === 'left' ? -1 : valueOf(b) === 'left' ? 1 : 0)) : options;
     return (
-      <div className={wide ? 'flex flex-col gap-3 w-full max-w-md' : 'flex gap-6 flex-wrap justify-center'}
-        style={wide ? undefined : dir}>
-        {options.map((opt, i) => {
+      <div className={wide ? 'flex flex-col gap-3 w-full max-w-md'
+        : step.layout === 'sides' ? 'flex gap-6 justify-between w-full max-w-md' : 'flex gap-6 flex-wrap justify-center'}
+        style={wide ? undefined : spatial ? { flexDirection: 'row', direction: 'ltr' } : dir}>
+        {ordered.map((opt, i) => {
           const label = String(resolve(rtl && opt.labelHe ? opt.labelHe : opt.label, values) ?? '');
           const value = String(resolve(opt.value, values) ?? opt.value);
           // Marked, not disabled: the participant still has to press it themselves, which is
@@ -1454,7 +1464,11 @@ function SliderInput({ step, rtl, values, onAnswer }: {
           <DisplayView node={step.preview} values={{ ...values, value }} />
         </div>
       )}
-      <div className="w-full flex flex-col gap-1">
+      {/* A slider that draws something runs the way the drawing does: left to right, like a
+          line growing from its left end. Inherited from a Hebrew run, the track ran right to
+          left, so dragging right made the matched line SHORTER. A plain rating scale keeps
+          the run's direction. */}
+      <div className="w-full flex flex-col gap-1" dir={step.preview ? 'ltr' : undefined}>
         <input
           type="range"
           min={min} max={max} step={num(step.step, 1)} value={value}

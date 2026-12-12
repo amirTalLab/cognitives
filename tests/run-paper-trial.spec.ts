@@ -127,10 +127,13 @@ test('a tone inside a sequence sounds in its own slot, not when the sequence sta
   }, null, { timeout: 15_000, polling: 'raf' }).then(h => h.jsonValue() as Promise<number>);
   await page.waitForTimeout(900);
   const beeps = await page.evaluate(() => (window as unknown as { __beeps: number[] }).__beeps);
-  expect(beeps).toHaveLength(1);
-  const after = beeps[0] - shown;
-  expect(after).toBeGreaterThan(200);
-  expect(after).toBeLessThan(450);
+  // One beep — started twice at the same instant in development, where React mounts each
+  // component twice and stops the first copy at once. Every start must be in the slot.
+  expect(beeps.length).toBeGreaterThanOrEqual(1);
+  for (const at of beeps) {
+    expect(at - shown).toBeGreaterThan(200);
+    expect(at - shown).toBeLessThan(450);
+  }
 });
 
 test('a block in a group names its own values in its intro, after a one-button information screen', async ({ page }) => {
@@ -269,4 +272,39 @@ test('a 2×2 grid is drawn around the positions, and fits the phone', async ({ p
   // In the top-right cell.
   expect(item.x).toBeGreaterThan(g.x + g.width / 2);
   expect(item.y + item.height).toBeLessThan(g.y + g.height / 2);
+});
+
+test('on a Hebrew run, "left" is on the left and a drawing slider runs left to right', async ({ page }) => {
+  test.setTimeout(60_000);
+  await open(page, {
+    ...common, slug: 'e2eSides',
+    factors: [{ name: 'w', levels: ['one'] }],
+    trial: {
+      phases: [
+        { name: 'side', display: { kind: 'text', text: '7' }, awaitsResponse: true },
+        { name: 'size', display: { kind: 'blank' }, awaitsResponse: true },
+      ],
+      response: [
+        // Listed right first, as a model may: the place still follows the meaning.
+        { phase: 'side', kind: 'choice', options: [{ value: 'right', label: 'Right', labelHe: 'ימין' }, { value: 'left', label: 'Left', labelHe: 'שמאל' }] },
+        { phase: 'size', kind: 'slider', min: 0, max: 200, startAt: 100, preview: { kind: 'svgPath', d: 'M0 10 L{value} 10', viewBox: '0 0 200 20', stroke: true }, submitLabel: { en: 'Done', he: 'סיום' } },
+      ],
+      correct: { kind: 'none' },
+    },
+    store: [], dashboard: { charts: [{ title: 'n', groupBy: 'w', measure: 'count' }] },
+  }, 'he');
+  const left = page.getByRole('button', { name: 'שמאל' });
+  await expect(left).toBeVisible({ timeout: 15_000 });
+  const l = (await left.boundingBox())!;
+  const r = (await page.getByRole('button', { name: 'ימין' }).boundingBox())!;
+  expect(l.x).toBeLessThan(r.x);
+  await left.click();
+
+  const slider = page.locator('main input[type=range]');
+  await expect(slider).toBeVisible({ timeout: 10_000 });
+  expect(await slider.evaluate(el => getComputedStyle(el).direction)).toBe('ltr');
+  // Pressing End moves to the maximum; the drawn line is then the longest, so right = more.
+  await slider.focus();
+  await page.keyboard.press('End');
+  expect(await page.locator('main svg path').first().getAttribute('d')).toBe('M0 10 L200 10');
 });
