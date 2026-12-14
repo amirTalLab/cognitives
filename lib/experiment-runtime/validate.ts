@@ -13,7 +13,7 @@
 // scripts/definition.mjs, which runs the real validator from the terminal under Node's
 // type stripping — that leaves a value import of a types-only module behind and fails.
 import type { ExperimentDefinition, Factor, PoolItem, ResponseStep, Stage } from './schema';
-import { endsWithVideo, excluded, isCrossed, MAX_TRIALS, NO_RESPONSE, showsVideo } from './trials';
+import { endsWithVideo, excluded, isCrossed, LOCATION_FIELDS, MAX_TRIALS, NO_RESPONSE, showsVideo } from './trials';
 import { TRACK_FIELDS } from './mouse';
 import { TOWER_FIELDS, towerProblem } from './towers';
 import { READING_FIELDS, readingSegments } from './reading';
@@ -1430,6 +1430,8 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
   const towerFields = [
     ...(steps.some(s => s.kind === 'towers') ? TOWER_FIELDS : []),
     ...(steps.some(s => s.kind === 'reading') ? READING_FIELDS : []),
+    // A tapped place stores where, and how far from the target (trials.ts, locationParts).
+    ...(steps.some(s => s.kind === 'location') ? LOCATION_FIELDS : []),
     ...(def.factors.some(f => f.switchAfter) ? ['perseverative', 'categories_completed'] : []),
     // A typed report scored by how many letters were right stores the count (trials.ts).
     ...(('sets' in def.trial.correct ? Object.values(def.trial.correct.sets) : [def.trial.correct])

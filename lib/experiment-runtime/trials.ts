@@ -772,6 +772,46 @@ export function typedCredit(
 }
 
 /**
+ * A tapped place as numbers a chart can average. The answer is stored as "x,y", which no
+ * chart can read; line bisection's whole finding is WHICH WAY people miss the middle, and
+ * spatial memory's is how far. So a `location` answer also stores `location_x` and
+ * `location_y` (0–1), and where the rule names the target (`near`), `location_dx` and
+ * `location_dy` (signed: right and down are positive) and `location_error` (the distance).
+ */
+export function locationParts(
+  def: TrialDesign,
+  trial: Trial,
+  response: string,
+): Record<string, number> | null {
+  const steps = Array.isArray(def.trial.response) ? def.trial.response
+    : 'sets' in def.trial.response ? [] : [def.trial.response];
+  if (!steps.some(s => s.kind === 'location')) return null;
+  const point = (v: unknown): [number, number] | null => {
+    if (Array.isArray(v) && v.length >= 2) return [Number(v[0]), Number(v[1])];
+    if (v && typeof v === 'object') return [Number((v as { x?: unknown }).x), Number((v as { y?: unknown }).y)];
+    if (typeof v === 'string' && v.includes(',')) { const [x, y] = v.split(','); return [Number(x), Number(y)]; }
+    return null;
+  };
+  const given = point(response);
+  if (!given || !given.every(Number.isFinite)) return null;
+  const round = (n: number) => Math.round(n * 10000) / 10000;
+  const out: Record<string, number> = { location_x: round(given[0]), location_y: round(given[1]) };
+  const rule = correctRuleFor(def.trial.correct, trial);
+  if (rule.kind === 'near') {
+    const target = point(lookup(rule.factor, trial.values));
+    if (target && target.every(Number.isFinite)) {
+      out.location_dx = round(given[0] - target[0]);
+      out.location_dy = round(given[1] - target[1]);
+      out.location_error = round(Math.hypot(given[0] - target[0], given[1] - target[1]));
+    }
+  }
+  return out;
+}
+
+/** The columns `locationParts` adds, for the validator and the demo. */
+export const LOCATION_FIELDS = ['location_x', 'location_y', 'location_dx', 'location_dy', 'location_error'];
+
+/**
  * A typed answer as the parts it is scored by: its words, or its letters and digits.
  *
  * PUNCTUATION IS NOT PART OF AN ANSWER. People type a list as "stoat, harm, worst", and with

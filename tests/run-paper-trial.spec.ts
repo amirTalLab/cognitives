@@ -249,7 +249,8 @@ test('the thank-you screen shows only what the study measured', async ({ page })
   await page.getByRole('button', { name: /^A/ }).click({ timeout: 15_000 });
   await expect(page.getByRole('heading', { name: /thank you/i })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('accuracy', { exact: true })).toHaveCount(0);
-  await expect(page.getByText('mean RT (ms)')).toBeVisible();
+  // Nor a reaction time: nothing in this study is about speed (no RT chart or card).
+  await expect(page.getByText('mean RT (ms)')).toHaveCount(0);
 });
 
 test('a 2×2 grid is drawn around the positions, and fits the phone', async ({ page }) => {
@@ -478,4 +479,89 @@ test('short multi-select options are cards side by side; long ones stay rows', a
   await expect(cards[0]).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByRole('button', { name: 'Confirm' })).toHaveCount(0, { timeout: 10_000 });
+});
+
+// ─── Fourth trial (docs/PAPER-TRIAL-4-FINDINGS.md) ─────────────────────────────
+
+test('the progress bar never jumps ahead between trials that ask nothing', async ({ page }) => {
+  test.setTimeout(60_000);
+  await open(page, {
+    ...common, slug: 'e2eBar',
+    factors: [{ name: 'n', levels: Array.from({ length: 20 }, (_, i) => i) }],
+    trial: {
+      phases: [{ name: 'see', display: { kind: 'text', text: '{n}' }, durationMs: 250 }, { name: 'gap', display: { kind: 'blank' }, durationMs: 150 }],
+      response: { kind: 'none' }, correct: { kind: 'none' },
+    },
+    store: ['n'], dashboard: { charts: [{ title: 'n', groupBy: 'n', measure: 'count' }] },
+  });
+  await expect(page.locator('main .bg-purple-500')).toHaveCount(1, { timeout: 15_000 });
+  // Sampled every 30ms over a few trials: never more than a few percent past where it should be.
+  const widest = await page.evaluate(() => new Promise<number>(resolve => {
+    let max = 0;
+    const t = setInterval(() => {
+      const bar = document.querySelector('main .bg-purple-500') as HTMLElement | null;
+      const track = bar?.parentElement;
+      if (bar && track) max = Math.max(max, bar.getBoundingClientRect().width / track.getBoundingClientRect().width);
+    }, 30);
+    setTimeout(() => { clearInterval(t); resolve(max); }, 2400);
+  }));
+  expect(widest).toBeLessThan(0.45);
+});
+
+test('every group label is shown — a short one beside a long one, and numbers', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.route('**/rest/v1/**', r => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+  const def = {
+    ...common, slug: 'e2eLabels',
+    factors: [{ name: 'flanker', levels: ['congruent', 'incongruent', 'neutral'] }, { name: 'dur', levels: [200, 252, 317, 400, 504, 635, 800] }],
+    repetitions: 1,
+    trial: {
+      phases: [{ name: 'go', display: { kind: 'text', text: '{dur}' }, awaitsResponse: true, startsClock: true }],
+      response: twoButtons, correct: { kind: 'none' },
+    },
+    store: ['flanker', 'dur'],
+    mock: { participants: 4, baseRtMs: 600, baseAccuracy: 0.9 },
+    dashboard: { charts: [
+      { kind: 'bar', title: 'By flanker', groupBy: 'flanker', measure: 'meanRt' },
+      { kind: 'line', title: 'By duration', groupBy: 'dur', measure: 'proportion', ofResponse: 'b' },
+    ] },
+  };
+  await page.addInitScript(d => {
+    sessionStorage.setItem('cognitives_preview_definitions', JSON.stringify({ [d.slug]: d }));
+    sessionStorage.setItem('ss_teacher_authed', '1');
+  }, def);
+  await page.setViewportSize(PHONE);
+  await page.goto(`/run/${def.slug}/teacher`);
+  await page.getByRole('button', { name: 'Mock Data' }).click({ timeout: 30_000 });
+  for (const label of ['congruent', 'incongruent', 'neutral', '200', '252', '317', '400', '504', '635', '800']) {
+    await expect(page.locator('.recharts-cartesian-axis-tick-value', { hasText: new RegExp(`^${label}$`) })).toHaveCount(1, { timeout: 10_000 });
+  }
+});
+
+test('a tap is saved with how far, and which way, it missed the target', async ({ page }) => {
+  test.setTimeout(60_000);
+  const saved = await open(page, {
+    ...common, slug: 'e2eBisect',
+    pools: { lines: [{ len: 80, target: { x: 0.5, y: 0.5 } }] },
+    factors: [{ name: 'line', from: 'lines' }],
+    trial: {
+      phases: [{ name: 'tap', display: { kind: 'blank' }, awaitsResponse: true, startsClock: true }],
+      response: { kind: 'location', frame: false, display: { kind: 'svgPath', d: 'M 10 50 L 90 50', viewBox: '0 0 100 100', size: 320, stroke: true } },
+      correct: { kind: 'near', factor: 'line.target', within: 0.05 },
+    },
+    store: ['line.len'], dashboard: { charts: [{ title: 'dx', groupBy: 'line.len', measure: 'mean', of: 'location_dx' }] },
+  });
+  const area = page.locator('[data-response="location"]');
+  await expect(area).toBeVisible({ timeout: 15_000 });
+  expect(await area.evaluate(el => getComputedStyle(el).borderTopColor)).toBe('rgba(0, 0, 0, 0)');
+  const box = (await area.boundingBox())!;
+  // A little left of the middle: 40% across.
+  await page.mouse.click(box.x + box.width * 0.4, box.y + box.height / 2);
+  await expect(page.getByRole('heading', { name: /thank you/i })).toBeVisible({ timeout: 15_000 });
+  await expect.poll(() => saved.length, { timeout: 10_000 }).toBeGreaterThan(0);
+  const row = saved.flat().find((r: Record<string, unknown>) => r.payload) as { payload: Record<string, number> };
+  expect(row.payload.location_dx).toBeLessThan(-0.07);
+  expect(row.payload.location_dx).toBeGreaterThan(-0.13);
+  expect(Math.abs(row.payload.location_dy)).toBeLessThan(0.02);
+  expect(row.payload.location_error).toBeCloseTo(Math.abs(row.payload.location_dx), 1);
 });

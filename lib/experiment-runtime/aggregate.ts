@@ -8,7 +8,7 @@
 
 import type { Bound, ChartSpec, ExperimentDefinition, PoolItem, TrialDesign } from './schema';
 import {
-  buildTrials, MISSED, NO_RESPONSE, planStages, RECALLED, resolve, seededRandom, SHOWN, stepStaircase, typedCredit,
+  buildTrials, correctRuleFor, isCorrect, locationParts, lookup, MISSED, NO_RESPONSE, planStages, RECALLED, resolve, seededRandom, SHOWN, stepStaircase, typedCredit,
 } from './trials';
 import type { StairState } from './trials';
 
@@ -273,7 +273,9 @@ export function generateMockRows(def: ExperimentDefinition): ResultRow[] {
           def, design, spec, values: scope, wanted: meanFields, rng, reaction, correct,
           has: key => stored[key] !== undefined,
         });
-        const numeric = numericAnswer(design, scope, spec, rng, answered);
+        // The true value only where the rule names one: a rating with no right answer was
+        // centred on a random button, so its effect was noise.
+        const numeric = numericAnswer(design, scope, spec, rng, expected.includes(answered) ? answered : '');
         // A report scored by how many letters were right: all of them on a correct trial,
         // some on a wrong one.
         const credit = typedCredit(design, trial, '');
@@ -283,16 +285,27 @@ export function generateMockRows(def: ExperimentDefinition): ResultRow[] {
             : Math.max(0, Math.min(credit.text_total - 1, Math.round(credit.text_total * (0.3 + rng() * 0.45))));
         }
 
+        // A tapped place: somewhere near the target, off by the demo's bias (mock.numbers and an
+        // effect's deltas on location_dx / location_dy), scored as the runner would score it.
+        const tapped = chosen === undefined ? mockPlace(design, trial, scope, spec, rng) : null;
+        if (tapped) {
+          answered = tapped;
+          const scored = isCorrect(design, trial, tapped);
+          if (typeof scored === 'boolean') correct = scored;
+        }
+        const place = tapped ? locationParts(design, trial, tapped) : null;
+
         rows.push({
           ...base,
           // A typed number scored as exactly right is exactly the right number; a near-miss
           // estimate is drawn around it. A rate from `chooses` is the answer as given.
           response: withheld ? NO_RESPONSE
-            : chosen ?? (correct && expected.includes(answered) && !scoredWithin(design, scope) ? answered : numeric ?? answered),
+            : chosen ?? tapped ?? (correct && expected.includes(answered) && !scoredWithin(design, scope) ? answered : numeric ?? answered),
           is_correct: correct,
           reaction_time_ms: withheld ? null : reaction,
           ...stamp,
           ...numbers,
+          ...(place ?? {}),
           ...laterAnswers(design, rng),
           // A rule that changes with performance (card sorting) adds two columns of its own as it
           // runs; the demo fills them too, or the chart of perseverative errors stayed blank.
@@ -357,6 +370,47 @@ export function chosenAnswer(
   const others = offered.filter(v => !(v in rates));
   if (!others.length) return undefined;
   return others[Math.floor(((r - sum) / Math.max(1e-9, 1 - sum)) * others.length) % others.length];
+}
+
+/**
+ * Where a demo participant taps, for a `location` answer: the target (or anywhere, when the
+ * rule names none), moved by the demo's bias — `mock.numbers.location_dx` / `location_dy`
+ * (mean and sd, on the 0–1 scale) and an effect's `deltas` on them — and by a scatter about
+ * the size of the rule's tolerance. Line bisection's leftward miss is a mean dx of -0.01.
+ */
+function mockPlace(
+  design: TrialDesign,
+  trial: { values: Record<string, unknown> },
+  scope: Record<string, unknown>,
+  spec: NonNullable<ExperimentDefinition['mock']>,
+  rng: () => number,
+): string | null {
+  const step = firstStepFor(design, trial.values) as { kind: string } | undefined;
+  if (!step || step.kind !== 'location') return null;
+  const rule = correctRuleFor(design.trial.correct, trial as Parameters<typeof correctRuleFor>[1]);
+  let target: [number, number] = [0.15 + rng() * 0.7, 0.15 + rng() * 0.7];
+  let within = 0.1;
+  if (rule.kind === 'near') {
+    const v = lookup(rule.factor, trial.values);
+    const p = Array.isArray(v) ? [Number(v[0]), Number(v[1])]
+      : v && typeof v === 'object' ? [Number((v as { x?: unknown }).x), Number((v as { y?: unknown }).y)]
+        : typeof v === 'string' ? v.split(',').map(Number) : [];
+    if (p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1])) target = [p[0], p[1]];
+    const w = Number(resolve(rule.within, trial.values));
+    if (Number.isFinite(w) && w > 0) within = w;
+  }
+  const axis = (field: 'location_dx' | 'location_dy') => {
+    const given = spec.numbers?.[field];
+    const mean = Number(resolve(given?.mean as Bound<number> | undefined, scope));
+    const sd = Number(resolve(given?.sd as Bound<number> | undefined, scope));
+    let delta = 0;
+    for (const effect of spec.effects ?? []) {
+      if (String(valueAt(scope, effect.factor)) === String(effect.level)) delta += effect.deltas?.[field] ?? 0;
+    }
+    return (Number.isFinite(mean) ? mean : 0) + delta + gauss(rng) * (Number.isFinite(sd) ? sd : within * 0.7);
+  };
+  const clamp = (n: number) => Math.min(1, Math.max(0, n));
+  return `${clamp(target[0] + axis('location_dx')).toFixed(3)},${clamp(target[1] + axis('location_dy')).toFixed(3)}`;
 }
 
 function gauss(rng: () => number): number {
@@ -429,7 +483,10 @@ function numericAnswer(
   answered: string,
 ): string | undefined {
   const step = firstStepFor(design, values) as { kind: string; min?: unknown; max?: unknown; step?: unknown } | undefined;
-  if (!step || (step.kind !== 'slider' && step.kind !== 'number')) return undefined;
+  // A rating scale too: mere exposure's liking from 1 to 7 was the random button of a mock that
+  // knew nothing of mock.numbers or deltas, and the effect never showed.
+  if (!step || (step.kind !== 'slider' && step.kind !== 'number' && step.kind !== 'rating')) return undefined;
+  const rating = step.kind === 'rating';
   const hasRange = step.min !== undefined && step.max !== undefined;
   const lo = Number(resolve(step.min as Bound<number>, values) ?? (hasRange ? 0 : -Infinity));
   const hi = Number(resolve(step.max as Bound<number>, values) ?? (hasRange ? 100 : Infinity));
@@ -447,7 +504,7 @@ function numericAnswer(
   const givenMean = Number(resolve(spec.numbers?.response?.mean as Bound<number> | undefined, values));
   const givenSd = Number(resolve(spec.numbers?.response?.sd as Bound<number> | undefined, values));
   const centre = (Number.isFinite(truth) && answered !== '' ? truth : Number.isFinite(givenMean) ? givenMean : hasRange ? (min + max) / 2 : 50) + delta;
-  const spread = Number.isFinite(givenSd) ? givenSd : !hasRange ? Math.abs(Number.isFinite(givenMean) ? givenMean : 50) * 0.15 : (max - min) * 0.06;
+  const spread = Number.isFinite(givenSd) ? givenSd : !hasRange ? Math.abs(Number.isFinite(givenMean) ? givenMean : 50) * 0.15 : (max - min) * (rating ? 0.2 : 0.06);
   const grain = Number(resolve(step.step as Bound<number>, values) ?? 1) || 1;
   const value = Math.min(max, Math.max(min, Math.round((centre + gauss(rng) * spread) / grain) * grain));
   return String(Math.round(value * 1000) / 1000);
@@ -874,7 +931,10 @@ type StatSpec = NonNullable<ExperimentDefinition['dashboard']['stats']>[number];
  */
 export function formatStat(stat: StatSpec, value: number): string {
   const sign = stat.signed && value >= 0 ? '+' : '';
+  // Below 1, two significant figures: a miss of 0.007 of the line (line bisection) rounded to
+  // one decimal was "0" — the card said there was no bias at all.
   const shown = stat.measure === 'correlation' ? value.toFixed(2)
+    : Math.abs(value) < 1 && value !== 0 ? String(Number(value.toPrecision(2)))
     : Math.abs(value) < 10 && !Number.isInteger(value) ? String(Math.round(value * 10) / 10)
       : String(Math.round(value));
   return `${sign}${shown}${stat.unit ?? ''}`;
@@ -1053,6 +1113,11 @@ const FIELD_LABELS: Record<string, string> = {
   text_matched: 'Parts reported correctly',
   perseverative: 'Perseverative errors',
   categories_completed: 'Categories completed',
+  location_dx: 'Miss sideways (− left, + right)',
+  location_dy: 'Miss up or down (− up, + down)',
+  location_error: 'Distance from the target',
+  location_x: 'Where tapped, across (0 = left edge)',
+  location_y: 'Where tapped, down (0 = top edge)',
 };
 
 /** A stored field as an axis label: a known one by name, any other with its words spaced. */

@@ -886,8 +886,15 @@ export type ResponseSpec =
    * (0,0 top-left). Spatial memory ("where was the dot?"), localisation, change
    * localisation, line bisection, a click on a picture. `display` is drawn inside the area
    * under the marker — the empty box, the scene with the change. Score it with `near`.
+   *
+   * Each row also stores the place as numbers: `location_x`, `location_y` (0–1) and, with
+   * `near`, `location_dx` / `location_dy` (signed — right and down positive) and
+   * `location_error` (the distance). Chart them with `measure: "mean", of: "location_dx"` —
+   * line bisection's leftward miss (pseudoneglect). Shape the demo with `mock.numbers`:
+   * `{ "location_dx": { "mean": -0.01, "sd": 0.02 } }`. `frame: false` hides the box's
+   * edge (same area): a frame round a line to bisect is a ruler for its middle.
    */
-  | { kind: 'location'; display?: Display; size?: number }
+  | { kind: 'location'; display?: Display; size?: number; frame?: boolean }
   /**
    * Tap several buttons IN ORDER; the answer is their values joined by commas, "3,1,4".
    *

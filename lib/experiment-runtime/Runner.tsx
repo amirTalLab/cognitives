@@ -16,7 +16,7 @@ import { motion } from 'framer-motion';
 import type { Display, ExperimentDefinition, ResponseSpec, ResponseStep, TrialDesign } from './schema';
 import {
   buildTrials, EARLY_RESPONSE, expandRecall, feedbackMessage, isCorrect, NO_RESPONSE, payloadOf,
-  endsWithVideo, lookup, MEDIA_ENDED, MEDIA_MAX_MS, phaseDuration, REPORTED_CORRECT_KEY, resolve, SHOWN, stepStaircase, Trial, typedCredit,
+  endsWithVideo, lookup, MEDIA_ENDED, MEDIA_MAX_MS, phaseDuration, locationParts, REPORTED_CORRECT_KEY, resolve, SHOWN, stepStaircase, Trial, typedCredit,
 } from './trials';
 import { DisplayView, SEED_KEY, ASSET_BASE_KEY, LANGUAGE_KEY, positionedPlace, squareSide } from './DisplayView';
 import { PHASE_COMPONENT_MAP } from './components';
@@ -404,6 +404,8 @@ export function Runner({
       ...sandboxPayload.current,
       // Letters or words right in their place, where a typed answer is scored by how many.
       ...(passive || early ? {} : typedCredit(design, trial, primary) ?? {}),
+      // Where a tapped place is: numbers a chart can average (line bisection's leftward miss).
+      ...(passive || early ? {} : locationParts(design, trial, primary) ?? {}),
       ...payloadOf(design, { ...trial, values: {
         ...trial.values,
         ...outcomeValues.current,
@@ -842,7 +844,10 @@ export function Runner({
     <main style={{ height: '100dvh' }} className="bg-[#0f172a] flex flex-col">
       <div className="flex-shrink-0 h-6">
         <div className="h-1.5 bg-gray-800">
-          <motion.div className="h-full bg-purple-500"
+          {/* initial={false}: between two trials that ask nothing the screen is empty for a
+              moment, and the bar came back sliding in from FULL width — 70% of the way along
+              on trial 2 of 48, in every study list. It now starts where it is. */}
+          <motion.div className="h-full bg-purple-500" initial={false}
             animate={{ width: `${timed
               ? (1 - remainingMs / (design.endsAfterMs || 1)) * 100
               : (trialIdx / trials.length) * 100}%` }}
@@ -1260,7 +1265,9 @@ function LocationInput({ step, values, rtl, onAnswer }: {
         }}
         style={{
           position: 'relative', width: squareSide(size), aspectRatio: '1 / 1', boxSizing: 'border-box',
-          border: '2px solid #64748b', borderRadius: 8, touchAction: 'none', cursor: 'crosshair',
+          // frame: false keeps the same box (so the same 0–1 scale) with no edge to measure against —
+          // a frame round a line to bisect is a ruler for its middle.
+          border: step.frame === false ? '2px solid transparent' : '2px solid #64748b', borderRadius: 8, touchAction: 'none', cursor: 'crosshair',
           display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
         }}>
         {step.display && <DisplayView node={step.display} values={values} />}

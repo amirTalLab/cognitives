@@ -66,7 +66,14 @@ function ChartView({ chart, def, rows, revealed }: {
   const all = withOriginal(chart, aggregate(chart, rows));
   const data = all.length > MAX_GROUPS ? all.slice(0, MAX_GROUPS) : all;
   const longest = data.reduce((n, d) => Math.max(n, String(d.group ?? '').length), 0);
-  const tilted = data.length >= 2 && longest * data.length > 36;
+  // A phone gives each group about 230px / n; a name wider than that (about 7.5px a letter)
+  // overlaps its neighbour, and the chart then DROPS a label — "congruent" vanished beside
+  // "incongruent", "635" between 504 and 800. Tilted from there on, and none is ever skipped.
+  const tilted = data.length >= 2 && longest * data.length > 28;
+  const plotted = data.flatMap(d => Object.entries(d)
+    .filter(([k, v]) => k !== 'group' && !k.includes('sem') && typeof v === 'number' && Number.isFinite(v))
+    .map(([, v]) => v as number));
+  const allBelowZero = plotted.length > 0 && plotted.every(v => v <= 0) && plotted.some(v => v < 0);
   const omitted = all.length - data.length;
   const series = seriesNames(chart, rows);
   const label = measureLabel(chart, def);
@@ -110,10 +117,12 @@ function ChartView({ chart, def, rows, revealed }: {
       {/* Long group names on a narrow chart were DROPPED — the chart skips a label that would
           overlap, so "Case (shallow)" and "Rhyme" simply were not there on a phone. Several
           long names are tilted and all shown. */}
-      <XAxis dataKey="group" stroke="#9ca3af"
-        {...(tilted ? { interval: 0, angle: -30, textAnchor: 'end', height: 72, tick: { fontSize: 11 } } : {})}
+      <XAxis dataKey="group" stroke="#9ca3af" interval={0}
+        {...(tilted ? { angle: -30, textAnchor: 'end', height: 72, tick: { fontSize: 11 } } : {})}
         label={chart.xLabel ? { value: chart.xLabel, position: 'insideBottom', offset: -4, fill: '#9ca3af' } : undefined} />
-      <YAxis stroke="#9ca3af" domain={percentage ? [0, 100] : ['auto', 'auto']}
+      {/* Bars stand on zero: a miss to the left is a bar going DOWN from 0. With every value
+          negative the axis stopped short of 0, and the bars hung from the top edge. */}
+      <YAxis stroke="#9ca3af" domain={percentage ? [0, 100] : chart.kind !== 'line' && allBelowZero ? ['auto', 0] : ['auto', 'auto']}
         label={{ value: label, angle: -90, position: 'insideLeft', fill: '#9ca3af' }} />
       <Tooltip contentStyle={{ background: '#111827', border: '1px solid #374151' }} />
       {/* Top, or the legend overlaps the axis label. */}
@@ -165,7 +174,8 @@ function ChartView({ chart, def, rows, revealed }: {
       <>
       {note}
       <ResponsiveContainer width="100%" height={300}>
-        <LineChart data={data}>
+        {/* Room on the right, or the last label is cut: "80" for 800, "1(" for 10. */}
+        <LineChart data={data} margin={{ top: 5, right: 22, bottom: 5, left: 0 }}>
           {axes}
           {/* Drawn first and always, like the bars: dashed and muted, because it is the
               paper's reported course rather than anything measured in this room. */}

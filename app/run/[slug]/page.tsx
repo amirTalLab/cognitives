@@ -432,7 +432,10 @@ export default function RunPage({ params }: { params: Promise<{ slug: string }> 
     ? Math.round((scored.filter(r => r.is_correct).length / scored.length) * 100) : null;
   // Trials with no timed response (a timeout, or a press that came too early) have no RT,
   // and averaging them in as zero would make the participant look impossibly fast.
-  const timed = rows.filter(r => r.reaction_time_ms !== null);
+  // And only where the study is ABOUT speed — a chart or card of reaction time. "529 ms" after six
+  // gambles (prospect theory) or a framing choice reads as a score of something nobody asked.
+  const aboutSpeed = JSON.stringify([def.dashboard, (def.stages ?? [])]).includes('"meanRt"');
+  const timed = aboutSpeed ? rows.filter(r => r.reaction_time_ms !== null) : [];
   const meanRt = timed.length ? Math.round(timed.reduce((a, r) => a + (r.reaction_time_ms ?? 0), 0) / timed.length) : 0;
 
   return (
