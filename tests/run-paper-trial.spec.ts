@@ -413,3 +413,69 @@ test('the dashboard shows a correlation card with two decimals, and tilts long g
     await expect(page.locator('.recharts-cartesian-axis-tick-value', { hasText: label })).toHaveCount(1, { timeout: 10_000 });
   }
 });
+
+// ─── Third trial (docs/PAPER-TRIAL-3-FINDINGS.md) ──────────────────────────────
+
+test('a positioned light lands on its own positioned button, before and while they are shown', async ({ page }) => {
+  test.setTimeout(60_000);
+  const places = ['top', 'top-right', 'right', 'bottom-right', 'bottom', 'bottom-left', 'left', 'top-left'];
+  await open(page, {
+    ...common, slug: 'e2eHick',
+    factors: [{ name: 'where', levels: ['top-left'] }],
+    trial: {
+      phases: [
+        // The light is on before the buttons come, and stays on while they are up.
+        { name: 'warn', durationMs: 1200, display: { kind: 'positioned', at: '{where}', content: { kind: 'shape', shape: 'circle', size: 40, color: '#facc15' } } },
+        { name: 'light', awaitsResponse: true, startsClock: true, display: { kind: 'positioned', at: '{where}', content: { kind: 'shape', shape: 'circle', size: 40, color: '#facc15' } } },
+      ],
+      response: { kind: 'choice', layout: 'positioned', options: places.map(p => ({ value: p, label: '○', at: p })) },
+      correct: { kind: 'matchesFactor', factor: 'where' },
+    },
+    store: ['where'], dashboard: { charts: [{ title: 'n', groupBy: 'where', measure: 'count' }] },
+  });
+  const light = page.locator('[data-on-buttons] svg').first();
+  await expect(light).toBeVisible({ timeout: 15_000 });
+  await page.waitForTimeout(200);
+  const before = (await light.boundingBox())!;
+  const button = page.getByRole('button', { name: '○' }).nth(places.indexOf('top-left'));
+  await expect(button).toBeVisible({ timeout: 10_000 });
+  await page.waitForTimeout(200);
+  const lit = (await page.locator('[data-on-buttons] svg').first().boundingBox())!;
+  const b = (await button.boundingBox())!;
+  const centre = (r: { x: number; y: number; width: number; height: number }) => [r.x + r.width / 2, r.y + r.height / 2];
+  // On its button: the light's centre is the button's centre, within a couple of pixels.
+  expect(Math.abs(centre(lit)[0] - centre(b)[0])).toBeLessThan(3);
+  expect(Math.abs(centre(lit)[1] - centre(b)[1])).toBeLessThan(3);
+  // And it did not move when the buttons came.
+  expect(Math.abs(before.y - lit.y)).toBeLessThan(2);
+  expect(Math.abs(before.x - lit.x)).toBeLessThan(2);
+  // Pressing the lit button answers — the light on top does not catch the tap.
+  await button.click();
+  await expect(page.getByRole('button', { name: '○' })).toHaveCount(0, { timeout: 10_000 });
+});
+
+test('short multi-select options are cards side by side; long ones stay rows', async ({ page }) => {
+  test.setTimeout(60_000);
+  await open(page, {
+    ...common, slug: 'e2eCards',
+    factors: [{ name: 'w', levels: ['one'] }],
+    trial: {
+      phases: [{ name: 'choose', display: { kind: 'text', text: 'Which cards must you turn over?' }, awaitsResponse: true }],
+      response: { kind: 'multiSelect', options: ['E', 'K', '4', '7'].map(v => ({ value: v, label: v })) },
+      correct: { kind: 'matchesFactor', factor: 'w' },
+    },
+    store: [], dashboard: { charts: [{ title: 'n', groupBy: 'w', measure: 'count' }] },
+  });
+  const cards = ['E', 'K', '4', '7'].map(l => page.getByRole('button', { name: new RegExp(`^✓?\\s*${l}$`) }));
+  await expect(cards[0]).toBeVisible({ timeout: 15_000 });
+  const boxes = await Promise.all(cards.map(async c => (await c.boundingBox())!));
+  // One row of four, left to right, each inside the phone.
+  for (const box of boxes) expect(Math.abs(box.y - boxes[0].y)).toBeLessThan(2);
+  for (let i = 1; i < 4; i++) expect(boxes[i].x).toBeGreaterThan(boxes[i - 1].x);
+  expect(boxes[3].x + boxes[3].width).toBeLessThanOrEqual(PHONE.width);
+  await cards[0].click();
+  await cards[3].click();
+  await expect(cards[0]).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Confirm' }).click();
+  await expect(page.getByRole('button', { name: 'Confirm' })).toHaveCount(0, { timeout: 10_000 });
+});

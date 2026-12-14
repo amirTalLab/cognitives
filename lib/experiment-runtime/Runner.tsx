@@ -13,7 +13,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import type { ExperimentDefinition, ResponseSpec, ResponseStep, TrialDesign } from './schema';
+import type { Display, ExperimentDefinition, ResponseSpec, ResponseStep, TrialDesign } from './schema';
 import {
   buildTrials, EARLY_RESPONSE, expandRecall, feedbackMessage, isCorrect, NO_RESPONSE, payloadOf,
   endsWithVideo, lookup, MEDIA_ENDED, MEDIA_MAX_MS, phaseDuration, REPORTED_CORRECT_KEY, resolve, SHOWN, stepStaircase, Trial, typedCredit,
@@ -826,6 +826,17 @@ export function Runner({
     : (feedback?.message && design.trial.feedback?.display) || phase.display;
   const trackedNow = trackedStep(steps);
   const awaitingStart = !!trackedNow && trackedNow.phase === phase.name && !trackReady && !autopilot && !feedback && !iti;
+  // A light shown `positioned` and answered with `positioned` buttons is drawn ON the
+  // buttons' box: two 400px boxes one above the other put the light at the top of the screen
+  // and its button below it, and "press where the light is" became "find the matching
+  // button" (Hick's law). Same geometry, so each place lands on its own button.
+  const onButtons = !awaitingStart && drawnOnButtons(shown, showResponse ? step : ghostStep);
+  const shownLayer = onButtons && shown ? (
+    <div data-on-buttons style={{ position: 'absolute', left: 0, right: 0, top: 0, height: '100%', pointerEvents: 'none', zIndex: 1 }}>
+      <DisplayView key={`${trialIdx}-${phaseIdx}-${iti ? 'iti' : feedback?.message ? 'feedback' : 'phase'}`}
+        node={shown} values={values} />
+    </div>
+  ) : null;
 
   return (
     <main style={{ height: '100dvh' }} className="bg-[#0f172a] flex flex-col">
@@ -881,7 +892,7 @@ export function Runner({
         ) : (
           // Keyed by trial and phase: a display that moves starts from its first frame in each
           // phase, and nothing of one trial's dots or stream carries into the next.
-          shown && !awaitingStart && <DisplayView key={`${trialIdx}-${phaseIdx}-${iti ? 'iti' : feedback?.message ? 'feedback' : 'phase'}`}
+          shown && !awaitingStart && !onButtons && <DisplayView key={`${trialIdx}-${phaseIdx}-${iti ? 'iti' : feedback?.message ? 'feedback' : 'phase'}`}
             node={shown} values={values} />
         )}
         {phase.component && !PhaseComponent && (
@@ -908,15 +919,21 @@ export function Runner({
             same thing once the buttons came — change detection compares two arrays that must
             be in the SAME place, and a cue must be where the target will be. An invisible,
             inert copy of the buttons to come keeps every phase of a trial laid out alike. */}
-        {ghostStep && (
+        {ghostStep && (onButtons ? (
+          <div className="relative w-full flex flex-col items-center">
+            <ResponseSpace key={`${trialIdx}-${ghostStep.phase}`} step={ghostStep} values={values} rtl={rtl} />
+            {shownLayer}
+          </div>
+        ) : (
           <ResponseSpace key={`${trialIdx}-${ghostStep.phase}`} step={ghostStep} values={values} rtl={rtl} />
-        )}
+        ))}
 
         {showResponse && step && !awaitingStart && (
           // Measured, so a feedback message that takes the controls' place can take their
           // height too — a short "Too early" in their stead moved the boxes above it.
-          <div className="w-full flex flex-col items-center"
+          <div className="relative w-full flex flex-col items-center"
             ref={el => { if (el && el.offsetHeight > 0) responseHeight.current = el.offsetHeight; }}>
+          {shownLayer}
           <ResponseView step={step} values={values} rtl={rtl} highlight={retryHint}
             onAnswer={(value, extra) => {
               // An answer control that measures more than its answer — a tower puzzle's moves
@@ -987,6 +1004,19 @@ function correctOption(
     if (isCorrect(design, trial, value) === true) return value;
   }
   return null;
+}
+
+/**
+ * Whether this display is drawn on the answer buttons' box rather than above it: a display
+ * placed by `positioned` (alone, or every layer of an overlay) answered with `positioned`
+ * buttons. Both use the same 400px box and the same offsets, so a light `at` "top-left"
+ * lands on the button `at` "top-left". A 2×2 grid uses closer offsets and keeps its own box.
+ */
+export function drawnOnButtons(display: Display | undefined, step: ResponseStep | undefined): boolean {
+  if (!display || !step || step.kind !== 'choice' || step.layout !== 'positioned') return false;
+  const placed = (d: Display) => d.kind === 'positioned' && d.grid !== true;
+  if (placed(display)) return true;
+  return display.kind === 'overlay' && (display.items ?? []).length > 0 && display.items.every(placed);
 }
 
 /**
@@ -1513,21 +1543,44 @@ function MultiSelectInput({ options, rtl, values, onAnswer }: {
 }) {
   const [chosen, setChosen] = useState<string[]>([]);
   const valueOf = (opt: { value: string }) => String(resolve(opt.value, values) ?? opt.value);
+  const labelOf = (opt: { label: string; labelHe?: string }) =>
+    String(resolve(rtl && opt.labelHe ? opt.labelHe : opt.label, values) ?? '');
+  // Short labels are CARDS, side by side: Wason's E, K, 4, 7 are four cards on a table, and
+  // as four full-width rows they read as a list of statements. Long ones stay rows.
+  const cards = options.length >= 2 && options.length <= 8 && options.every(opt => labelOf(opt).length <= 12);
+  const toggle = (value: string) => setChosen(prev =>
+    prev.includes(value) ? prev.filter(v => v !== value) : [...prev, value]);
 
   return (
     <div className="flex flex-col gap-3 w-full max-w-md" dir={rtl ? 'rtl' : 'ltr'}>
-      {options.map((opt, i) => {
+      {cards ? (
+        <div data-cards className="grid gap-3"
+          style={{ gridTemplateColumns: `repeat(${Math.min(options.length, 4)}, minmax(0, 1fr))` }}>
+          {options.map((opt, i) => {
+            const value = valueOf(opt);
+            const picked = chosen.includes(value);
+            return (
+              <button key={i} onClick={() => toggle(value)} aria-pressed={picked}
+                className={`relative min-h-24 px-2 py-4 rounded-xl border-2 flex items-center justify-center text-center
+                            text-xl font-semibold touch-manipulation transition-colors break-words ${picked
+                  ? 'border-purple-400 bg-purple-400/15 text-gray-100'
+                  : 'border-gray-600 bg-gray-800/60 text-gray-200 hover:border-purple-400'}`}>
+                <span className="absolute top-1 end-2 text-base text-purple-300">{picked ? '✓' : ''}</span>
+                {labelOf(opt)}
+              </button>
+            );
+          })}
+        </div>
+      ) : options.map((opt, i) => {
         const value = valueOf(opt);
         const picked = chosen.includes(value);
         return (
-          <button key={i}
-            onClick={() => setChosen(prev =>
-              prev.includes(value) ? prev.filter(v => v !== value) : [...prev, value])}
+          <button key={i} onClick={() => toggle(value)} aria-pressed={picked}
             className={`px-5 py-3 rounded-xl border-2 text-start text-lg touch-manipulation transition-colors ${picked
               ? 'border-purple-400 bg-purple-400/10 text-gray-100'
               : 'border-gray-700 text-gray-300 hover:border-purple-400'}`}>
             <span className="inline-block w-5">{picked ? '✓' : ''}</span>
-            {String(resolve(rtl && opt.labelHe ? opt.labelHe : opt.label, values) ?? '')}
+            {labelOf(opt)}
           </button>
         );
       })}

@@ -30,6 +30,13 @@ function numbersOf(point: Record<string, unknown>): number[] {
     .map(([, v]) => v as number);
 }
 
+/** Whether the answers are typed (a number or words) rather than chosen from buttons. */
+function typedAnswers(def: ExperimentDefinition): boolean {
+  const r = def.trial.response;
+  const steps = Array.isArray(r) ? r : 'sets' in r ? Object.values(r.sets).flat() : [r];
+  return steps.length > 0 && steps.every(s => s.kind === 'number' || s.kind === 'text' || s.kind === 'wordList');
+}
+
 const answerList = (v: ChartSpec['ofResponse']) => (Array.isArray(v) ? v : [v]).map(x => `"${String(x)}"`).join(' or ');
 
 export function demoCheck(def: ExperimentDefinition): DemoIssue[] {
@@ -57,7 +64,11 @@ export function demoCheck(def: ExperimentDefinition): DemoIssue[] {
     const allZero = values.length > 0 && values.every(v => v === 0);
     if (values.length === 0 || allZero) {
       const why = chart.measure === 'proportion'
-        ? `no demo answer is ${answerList(chart.ofResponse)}. Check that some button's value is exactly that`
+        ? typedAnswers(def)
+          ? `no demo answer is ${answerList(chart.ofResponse)}. A typed answer is right or wrong in the demo, never a particular wrong answer — `
+            + `say how often it is given with an effect's "chooses", e.g. { "factor": "…", "level": "…", "chooses": { "${String([chart.ofResponse ?? ''].flat()[0])}": 0.5 } }`
+          : `no demo answer is ${answerList(chart.ofResponse)}. Check that some button's value is exactly that, `
+            + 'or, for a choice with no right answer, say how often it is chosen with an effect\'s "chooses"'
         : chart.measure === 'mean'
           ? `"${chart.of ?? 'response'}" is never a number in the demo data. Give "mock.numbers" a typical value for it, or check that it is stored`
           : chart.measure === 'meanRt'
@@ -97,6 +108,20 @@ export function demoCheck(def: ExperimentDefinition): DemoIssue[] {
   // to show: the IAT's effect named its block, which effects could not see, and the demo IAT
   // effect came out at -1 ms. Effects may name a trial's values or its block (`stage`).
   const effects = def.mock?.effects ?? [];
+  effects.forEach(e => {
+    if (!e.chooses) return;
+    const rates = Object.values(e.chooses);
+    const total = rates.reduce((a, b) => a + (Number(b) || 0), 0);
+    if (rates.some(r => !(Number(r) >= 0 && Number(r) <= 1)) || total > 1.0001) {
+      warn(`The demo effect on "${e.factor}" = "${String(e.level)}" has "chooses" rates that are not proportions adding up to 1 or less (they add up to ${Math.round(total * 100) / 100}). Write 0.2 for 20%.`);
+    }
+  });
+  let designs: { factors: ExperimentDefinition['factors'] }[] = [def];
+  try { designs = [def, ...planStages(def, seededRandom(11)).map(b => b.design)]; } catch { /* the planner's errors are the validator's */ }
+  const stairNames = new Set(designs.flatMap(d => d.factors.filter(f => f.staircase).map(f => f.name)));
+  for (const name of Object.keys(def.mock?.thresholds ?? {})) {
+    if (!stairNames.has(name)) warn(`"mock.thresholds" names "${name}", which is not a staircase factor, so the demo ignores it.`);
+  }
   if (effects.length) {
     const applied = new Set<number>();
     try {

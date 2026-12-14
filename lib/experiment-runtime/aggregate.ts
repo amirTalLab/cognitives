@@ -8,8 +8,9 @@
 
 import type { Bound, ChartSpec, ExperimentDefinition, PoolItem, TrialDesign } from './schema';
 import {
-  buildTrials, MISSED, NO_RESPONSE, planStages, RECALLED, resolve, seededRandom, SHOWN, typedCredit,
+  buildTrials, MISSED, NO_RESPONSE, planStages, RECALLED, resolve, seededRandom, SHOWN, stepStaircase, typedCredit,
 } from './trials';
+import type { StairState } from './trials';
 
 /** A stored trial, flattened — the fixed spine plus the definition's payload keys. */
 export interface ResultRow {
@@ -73,9 +74,32 @@ export function generateMockRows(def: ExperimentDefinition): ResultRow[] {
         ...(block.repetition !== undefined ? { repetition: block.repetition } : {}),
       };
 
+      // Staircases run as the task runs them: each starts at `start` in every block and steps
+      // with this demo participant's answers. Drawn at `start` for every trial instead, the
+      // pitch staircase was a flat line and its threshold card showed the starting value.
+      const stairRules = design.factors.filter(f => f.staircase && typeof f.staircase.start === 'number' && !f.derivedFrom);
+      const stairs: Record<string, StairState> = Object.fromEntries(
+        stairRules.map(f => [f.name, { level: f.staircase!.start, right: 0, wrong: 0 }]));
+
       /** How likely this item is to go right, given the effects that name its values. */
-      const chanceFor = (values: Record<string, unknown>) => {
+      const chanceFor = (values: Record<string, unknown>, chance = 0.02) => {
         let acc = spec.baseAccuracy + ability;
+        // At a staircase's level, the demo participant is as good as that level is easy: about
+        // three in four right at their threshold, nearly always right well above it, at chance
+        // well below. Only on the trials the staircase covers (`when`).
+        for (const f of stairRules) {
+          const rule = f.staircase!;
+          if (rule.when && String(values[rule.when.factor]) !== String(rule.when.is)) continue;
+          const level = Number(values[f.name]);
+          if (!Number.isFinite(level)) continue;
+          const easier = rule.harder === 'higher' ? -1 : 1;
+          const hardEnd = rule.harder === 'higher' ? rule.max : rule.min;
+          const threshold = spec.thresholds?.[f.name]
+            ?? (hardEnd !== undefined ? (rule.start + hardEnd) / 2 : rule.start - easier * 4 * rule.step);
+          const spread = Math.max(Math.abs(rule.start - threshold) / 2, rule.step);
+          const ease = (easier * (level - threshold)) / spread;
+          acc = chance + (0.98 - chance) / (1 + Math.exp(-ease * 1.1)) + ability;
+        }
         for (const effect of spec.effects ?? []) {
           if (String(valueAt(values, effect.factor)) !== String(effect.level)) continue;
           acc += effect.accuracyDelta ?? 0;
@@ -91,7 +115,11 @@ export function generateMockRows(def: ExperimentDefinition): ResultRow[] {
         ? Math.max(1, Math.round(design.endsAfterMs / (spec.baseRtMs * speed + 300)))
         : built.length;
 
-      for (const trial of built.slice(0, affordable)) {
+      for (const planned of built.slice(0, affordable)) {
+        // Written into the trial, as the runner does, so its scoring and stored row see the level.
+        const trial = stairRules.length
+          ? { ...planned, values: { ...planned.values, ...Object.fromEntries(Object.entries(stairs).map(([k, st]) => [k, st.level])) } }
+          : planned;
         const stored: Record<string, unknown> = {};
         for (const key of design.store) {
           stored[key.replace(/\./g, '_')] = key.split('.').reduce<unknown>(
@@ -173,16 +201,6 @@ export function generateMockRows(def: ExperimentDefinition): ResultRow[] {
           rt += (effect.rtDeltaMs ?? 0) + (effect.rtPerTrialMs ?? 0) * trial.index;
         }
 
-        const correct = rng() < chanceFor(scope);
-        // Errors are slower than correct responses, as they are in real data.
-        const jitter = (rng() - 0.5) * 260;
-        const reaction = Math.max(220, Math.round(rt * speed + jitter + (correct ? 0 : 120)));
-
-        // Where the right answer is to press nothing, a correct trial has no response and no
-        // RT — exactly as the runner records it — so RT charts are never fed invented times.
-        const expected = expectedResponse(design, scope);
-        const withheld = correct && expected.includes(NO_RESPONSE);
-
         // A value the experiment could really have produced, so proportion charts count
         // something. Falls back to the old literals where a definition offers no fixed set —
         // free text, or options whose labels change from trial to trial.
@@ -190,10 +208,32 @@ export function generateMockRows(def: ExperimentDefinition): ResultRow[] {
         // offered the fixed list — empty — answered with a made-up value, and a chart of what
         // people chose came out blank.
         const offered = itemOptions(design, trial.values) ?? responseValues(design);
+        const expected = expectedResponse(design, scope);
+
+        let correct = rng() < chanceFor(scope, offered.length >= 2 ? 1 / offered.length : 0.02);
+        // Errors are slower than correct responses, as they are in real data.
+        const jitter = (rng() - 0.5) * 260;
+        const reaction = Math.max(220, Math.round(rt * speed + jitter + (correct ? 0 : 120)));
+
+        // Where the right answer is to press nothing, a correct trial has no response and no
+        // RT — exactly as the runner records it — so RT charts are never fed invented times.
+        const withheld = correct && expected.includes(NO_RESPONSE);
+
         const wrongOnes = offered.filter(v => !expected.includes(v));
-        const answered = correct
+        let answered = correct
           ? (expected[Math.floor(rng() * expected.length)] ?? offered[Math.floor(rng() * offered.length)] ?? 'correct')
           : (wrongOnes[Math.floor(rng() * wrongOnes.length)] ?? 'incorrect');
+
+        // An effect that says how often each answer is given (`chooses`) decides the answer
+        // itself: a preference with no right answer (the ultimatum's rejected low offers), or
+        // the typical wrong answer (the CRT's intuitive "10 cents"). Scored like a real one.
+        const chosen = withheld ? undefined : chosenAnswer(spec.effects, scope, offered, rng);
+        if (chosen !== undefined) {
+          answered = chosen;
+          if (expected.length) correct = expected.includes(chosen);
+        }
+
+        for (const f of stairRules) stairs[f.name] = stepStaircase(f.staircase!, stairs[f.name], correct, trial.values);
 
         // What would have followed from those choices. A mock participant has to make them
         // for the outcomes to exist at all — without it a two-stage task's dashboard is empty
@@ -201,12 +241,17 @@ export function generateMockRows(def: ExperimentDefinition): ResultRow[] {
         if (design.trial.outcomes?.length) {
           const outcomes: Record<string, unknown> = {};
           const answer: Record<string, string> = {};
-          for (const step of stepsOf(design)) {
+          stepsOf(design).forEach((step, i) => {
             const choices = step.kind === 'choice' || step.kind === 'multiSelect'
               ? (step.options ?? []).map(o => String(o.value))
               : [answered];
-            answer[step.phase] = choices[Math.floor(rng() * choices.length)] ?? answered;
-          }
+            // The first question's answer is the trial's answer — what the ultimatum's
+            // earnings follow when the demo rejects a low offer. Later ones are drawn.
+            // Drawn apart from it before, a demo row could say "reject" and still be paid.
+            answer[step.phase] = i === 0 && choices.includes(answered)
+              ? answered
+              : choices[Math.floor(rng() * choices.length)] ?? answered;
+          });
           for (const outcome of design.trial.outcomes) {
             const scope = { ...trial.values, answer, ...outcomes };
             const key = String(valueAt(scope, outcome.by) ?? '');
@@ -240,7 +285,10 @@ export function generateMockRows(def: ExperimentDefinition): ResultRow[] {
 
         rows.push({
           ...base,
-          response: withheld ? NO_RESPONSE : numeric ?? answered,
+          // A typed number scored as exactly right is exactly the right number; a near-miss
+          // estimate is drawn around it. A rate from `chooses` is the answer as given.
+          response: withheld ? NO_RESPONSE
+            : chosen ?? (correct && expected.includes(answered) && !scoredWithin(design, scope) ? answered : numeric ?? answered),
           is_correct: correct,
           reaction_time_ms: withheld ? null : reaction,
           ...stamp,
@@ -278,6 +326,39 @@ export function meanFieldsOf(def: ExperimentDefinition): string[] {
 }
 
 /** Roughly normal, from two uniform draws. */
+/**
+ * The answer an effect's `chooses` gives on this trial, or undefined to answer as usual.
+ *
+ * The matching effects' rates are merged (a later effect overrides a shared answer). Drawn
+ * once: below the summed rates, the named answer; above it, one of the offered answers NOT
+ * named — "accept" 20% leaves "reject" 80% — or, with none left (a typed answer), undefined.
+ */
+export function chosenAnswer(
+  effects: NonNullable<ExperimentDefinition['mock']>['effects'],
+  scope: Record<string, unknown>,
+  offered: string[],
+  rng: () => number,
+): string | undefined {
+  const rates: Record<string, number> = {};
+  for (const effect of effects ?? []) {
+    if (!effect.chooses || String(valueAt(scope, effect.factor)) !== String(effect.level)) continue;
+    for (const [answer, rate] of Object.entries(effect.chooses)) {
+      if (Number.isFinite(rate) && rate > 0) rates[answer] = rate;
+    }
+  }
+  const named = Object.entries(rates);
+  if (!named.length) return undefined;
+  const r = rng();
+  let sum = 0;
+  for (const [answer, rate] of named) {
+    sum += rate;
+    if (r < sum) return answer;
+  }
+  const others = offered.filter(v => !(v in rates));
+  if (!others.length) return undefined;
+  return others[Math.floor(((r - sum) / Math.max(1e-9, 1 - sum)) * others.length) % others.length];
+}
+
 function gauss(rng: () => number): number {
   return (rng() + rng() + rng() - 1.5) * 2;
 }
@@ -476,6 +557,15 @@ function expectedResponse(
   // dashboard a lecturer previews would show zero accuracy on a task nobody got wrong.
   if (rule.kind === 'within') return [String(valueAt(values, rule.factor))];
   return [];
+}
+
+/** Whether this trial is scored by a tolerance (an estimate), not by one exact answer. */
+function scoredWithin(def: TrialDesign, values: Record<string, unknown>): boolean {
+  const correct = def.trial.correct;
+  const rule = 'sets' in correct
+    ? correct.sets[String(valueAt(values, correct.by))] ?? Object.values(correct.sets)[0]
+    : correct;
+  return rule?.kind === 'within';
 }
 
 /**

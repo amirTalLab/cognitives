@@ -255,7 +255,16 @@ function assignedTrials(def: ExperimentDefinition): boolean {
 function questionnaire(def: ExperimentDefinition): boolean {
   const r = def.trial.response;
   const steps = Array.isArray(r) ? r : 'sets' in r ? [] : [r];
-  return steps.some(s => (s.kind === 'choice' || s.kind === 'multiSelect') && !!s.optionsFrom);
+  if (steps.some(s => (s.kind === 'choice' || s.kind === 'multiSelect') && !!s.optionsFrom)) return true;
+  // Questions that each bring their own text from a pool, answered by typing or on a scale,
+  // with no reaction time charted: the Cognitive Reflection Test's three problems are the
+  // study, not three trials of one. A typed answer timed and charted (a naming task) is not.
+  const fromPool = def.factors.some(f => typeof f.from === 'string' && !!def.pools?.[f.from]);
+  const answered = steps.length > 0
+    && steps.every(s => ['number', 'text', 'wordList', 'rating', 'slider'].includes(s.kind));
+  const timed = (def.dashboard?.charts ?? []).some(c => c.measure === 'meanRt')
+    || (def.dashboard?.stats ?? []).some(s => s.measure === 'meanRt');
+  return fromPool && answered && !timed;
 }
 
 function levelCount(

@@ -753,7 +753,10 @@ export type ResponseSpec =
        * "row" (default) in reading order; "column" stacked; "sides" two buttons at the
        * screen's left and right edges, in that order in every language — for answers given
        * by side. A pair valued "left"/"right" is always laid out left first, whatever the
-       * language; "positioned" places each button at its option's `at`.
+       * language; "positioned" places each button at its option's `at`. A `positioned`
+       * display shown while these buttons are up (or before them, in the same trial) is drawn
+       * on the buttons' box, so a light `at` "top-left" lights up the button `at` "top-left"
+       * — Hick's lights: a light display plus positioned buttons is all it takes.
        */
       layout?: 'row' | 'column' | 'sides' | 'positioned';
       /**
@@ -1232,7 +1235,24 @@ export interface MockSpec {
      * set longer (Müller-Lyer's fins-out line).
      */
     deltas?: Record<string, number>;
+    /**
+     * How often each ANSWER is given at this level, as proportions — the effect of a choice
+     * with no right answer, or of a typical wrong answer. The ultimatum game's low offers are
+     * rejected: `{ "factor": "offer", "level": 1, "chooses": { "accept": 0.2 } }`. The
+     * Cognitive Reflection Test's intuitive answer, typed: `{ "factor": "q.id", "level":
+     * "bat", "chooses": { "10": 0.6, "5": 0.3 } }`. The rest of the time the demo participant
+     * picks one of the OTHER buttons, or, for a typed answer, answers as usual (right or wrong
+     * by baseAccuracy). Scored like a real answer, so accuracy charts agree with it.
+     */
+    chooses?: Record<string, number>;
   }[];
+  /**
+   * Where a demo participant's threshold lies, by staircase factor: the level at which they
+   * are right about three times in four. The demo runs every staircase as the task does,
+   * stepping with the demo answers, so the staircase chart converges on it. Without it the
+   * threshold is halfway between `start` and the hard end of the range (`min` for "lower").
+   */
+  thresholds?: Record<string, number>;
   /**
    * What a stored number a "mean" chart averages looks like, by field: { mean, sd }. Use
    * "response" for a slider or number answer. Without it the runtime's own measures
