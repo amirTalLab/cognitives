@@ -246,6 +246,9 @@ export const SRT_PORT: ExperimentDefinition = {
     charts: [
       {
         title: 'Mean RT by Block (correct trials)',
+        // Experiment 1, the repeating sequence: block 1 is stated (327 ms); blocks 2-4 are
+        // read from Fig. 1. That study had no switch block, so blocks 5-6 have none.
+        original: { source: 'Nissen & Bullemer (1987), Exp. 1, repeating sequence — blocks 2-4 approximate, read from Fig. 1', values: { 1: 327, 2: 252, 3: 224, 4: 210 } },
         description: `Times fall as the sequence is learned. Block ${SRT_INTERFERENCE_BLOCK} is `
           + 'secretly a different sequence — the jump there is the learning.',
         kind: 'line',

@@ -1454,6 +1454,12 @@ export interface StatSpec {
   unit?: string;
   /** Show a "+" on positive values, for effects. */
   signed?: boolean;
+  /**
+   * The same number as the paper reports it, shown under the card: { "source": "Kosslyn,
+   * Ball & Reiser (1978), Exp. 2", "value": 0.97 }. For the findings a paper states as ONE
+   * number — a correlation, an effect in ms, a percentage — in the card's own units.
+   */
+  original?: { source: string; value: number };
 }
 
 // ─── The definition ───────────────────────────────────────────────────────────

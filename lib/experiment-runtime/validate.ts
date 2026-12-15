@@ -1484,6 +1484,12 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
   // A correlation card reads one stored NUMBER off every row. Unstored, it is permanently
   // blank and reads as "no data yet" rather than as a definition that never asked for it.
   for (const stat of def.dashboard.stats ?? []) {
+    if (stat.original !== undefined) {
+      const o = stat.original as unknown as Record<string, unknown>;
+      if (!o || typeof o !== 'object' || typeof o.source !== 'string' || !o.source || !Number.isFinite(o.value)) {
+        err(`Stat "${stat.label}": "original" must be { "source": "Author (year)", "value": <number> }.`);
+      }
+    }
     if (stat.measure !== 'correlation') {
       if (stat.against !== undefined) {
         warn(`Stat "${stat.label}" names "against", which only "correlation" uses.`);

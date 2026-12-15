@@ -138,6 +138,9 @@ export const BRMS_PORT: ExperimentDefinition = {
     charts: [
       {
         title: 'Breakthrough time by emotion',
+        // Experiment 1, upright faces, stated in the text: fearful 2.98 s, neutral 3.25 s,
+        // happy 3.59 s.
+        original: { source: 'Yang, Zald & Blake (2007), Exp. 1, upright faces', values: { fearful: 2980, neutral: 3250, happy: 3590 } },
         description: 'How long the face stayed invisible. A fearful face breaking through '
           + 'first is the finding — something reads the expression before you are aware of '
           + 'the face at all.',

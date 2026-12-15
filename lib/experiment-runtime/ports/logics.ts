@@ -310,7 +310,9 @@ export const LOGICS_PORT: ExperimentDefinition = {
 
   dashboard: {
     stats: [
-      { label: 'Reflection test correct', measure: 'accuracy', filter: { 'q.set': 'reflection' }, unit: '%' },
+      { label: 'Reflection test correct', measure: 'accuracy', filter: { 'q.set': 'reflection' }, unit: '%',
+        // Table 1, all 3,428 respondents: a mean of 1.24 of the three items, as a percentage.
+        original: { source: 'Frederick (2005), Table 1 — 1.24 of 3 items', value: 41 } },
       { label: 'Card task correct', measure: 'accuracy', filter: { 'q.set': 'confirmation' }, unit: '%' },
     ],
     charts: [

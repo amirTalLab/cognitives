@@ -463,6 +463,13 @@ export function Dashboard({ definition, fetchRows }: {
                     <div key={i} className="bg-gray-900 border border-gray-700 rounded-2xl p-5">
                       <p className="text-sm text-gray-500 mb-1">{stat.label}</p>
                       <p className="text-2xl font-bold text-gray-100">{shown}</p>
+                      {/* The paper's own number, for "did we get what they got?" on a card too. */}
+                      {stat.original && Number.isFinite(stat.original.value) && (
+                        <p className="text-xs text-gray-500 mt-2" title={stat.original.source}>
+                          Original study: <span className="text-gray-300 font-semibold">{formatStat(stat, stat.original.value)}</span>
+                          <span className="block text-gray-600 break-words">{stat.original.source}</span>
+                        </p>
+                      )}
                     </div>
                   );
                 })}

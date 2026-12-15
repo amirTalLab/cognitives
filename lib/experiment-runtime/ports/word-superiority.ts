@@ -148,6 +148,8 @@ export const WORD_SUPERIORITY_PORT: ExperimentDefinition = {
     charts: [
       {
         title: 'Accuracy by Condition',
+        // Table 3, the mean over the three conditions. Wheeler had no pseudowords.
+        original: { source: 'Wheeler (1970), Table 3', values: { word: 76.1, 'single-letter': 66.1 } },
         description: '50% = chance. Error bars = SEM across participants.',
         kind: 'bar',
         groupBy: 'item.condition',
@@ -163,6 +165,9 @@ export const WORD_SUPERIORITY_PORT: ExperimentDefinition = {
       },
       {
         title: 'Reaction Time by Condition',
+        // Table 6, correct responses. His times include an unhurried forced choice, so they
+        // run long; the order (words slower than letters) is the comparison.
+        original: { source: 'Wheeler (1970), Table 6, correct responses', values: { word: 1228, 'single-letter': 1119 } },
         description: 'Correct trials only. Error bars = SEM.',
         kind: 'bar',
         groupBy: 'item.condition',

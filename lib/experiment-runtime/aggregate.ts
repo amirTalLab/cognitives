@@ -945,7 +945,10 @@ export function statValue(stat: StatSpec, rows: ResultRow[]): number | null {
   // Past the guard above, the measure is one a chart understands — but the union still
   // carries 'correlation', which no ChartSpec has.
   const measure = stat.measure as ChartSpec['measure'];
-  const [point] = aggregate({ ...stat, measure, title: stat.label, kind: 'bar', groupBy: 'all' }, rows);
+  // A card's paper value is one number, not a chart's figures by group, so it is left behind.
+  const { original: _paper, ...asChart } = stat;
+  void _paper;
+  const [point] = aggregate({ ...asChart, measure, title: stat.label, kind: 'bar', groupBy: 'all' }, rows);
   return point ? point.value : null;
 }
 

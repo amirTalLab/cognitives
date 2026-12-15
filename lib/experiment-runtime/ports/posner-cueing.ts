@@ -201,6 +201,9 @@ export const POSNER_CUEING: ExperimentDefinition = {
           { value: 'invalid', label: 'Invalid' },
           { value: 'exo_invalid', label: 'Exogenous' },
         ],
+        // Table 1: location cues (arrows, 80% valid), simple detection — the mean over form
+        // cues at the expected and the unexpected location. No exogenous cues in that study.
+        original: { source: 'Posner, Snyder & Davidson (1980), Exp. 2, Table 1', values: { valid: 249, invalid: 297 } },
         yLabel: 'RT (ms)',
         errorBars: false,
       },

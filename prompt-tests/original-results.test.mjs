@@ -166,5 +166,18 @@ test('every built-in chart with the paper\'s figures draws each of them on a bar
   }
   // Bouba-kiki, DRM ×2, the disease problem, rotation, the testing effect, visual search,
   // the flanker task and semantic priming.
-  assert.ok(charts >= 9, `${charts} charts`);
+  assert.ok(charts >= 14, `${charts} charts`);
+});
+
+test('a stat card can carry the paper\'s one number; a malformed one is an error', async () => {
+  const ports = await import('../lib/experiment-runtime/ports.ts');
+  const { LOGICS_PORT } = ports;
+  const card = LOGICS_PORT.dashboard.stats.find(s => s.original);
+  assert.equal(card.original.value, 41);
+  assert.deepEqual(validate(LOGICS_PORT).filter(i => i.severity === 'error'), []);
+  const broken = { ...LOGICS_PORT, dashboard: { ...LOGICS_PORT.dashboard, stats: [{ label: 'x', measure: 'accuracy', original: { source: 'Paper (2000)', value: 'high' } }] } };
+  assert.ok(validate(broken).some(i => i.severity === 'error' && /"original" must be/.test(i.message)));
+  const { statValue } = await import('../lib/experiment-runtime/aggregate.ts');
+  // The paper's number never leaks into the class's.
+  assert.equal(statValue({ label: 'x', measure: 'accuracy', original: { source: 'P (2000)', value: 99 } }, []), null);
 });
