@@ -360,6 +360,27 @@ export const LOGICS_PORT: ExperimentDefinition = {
         yLabel: 'Time to answer (ms)',
       },
       {
+        // The classic framing result, as a share of choices: the paper reports the choices,
+        // not how long they took, so it gets a chart of its own beside the one above.
+        title: 'The disease problem: chose the certain program, by wording',
+        description: 'The same two programs, worded as lives saved or as deaths. Each '
+          + 'participant saw one wording.',
+        kind: 'bar',
+        groupBy: 'group.label',
+        measure: 'proportion',
+        ofResponse: 'certain',
+        filter: { 'q.code': 'Q-FRAME-2' },
+        errorBars: true,
+        groups: [
+          { value: 'A', label: '"200 will be saved"' },
+          { value: 'B', label: '"400 will die"' },
+        ],
+        // Stated beside the options: Problem 1 (saved) 72% chose the certain program,
+        // Problem 2 (die) 22%.
+        original: { source: 'Tversky & Kahneman (1981), Problems 1-2', values: { A: 72, B: 22 } },
+        yLabel: 'Chose the certain program (%)',
+      },
+      {
         title: 'Reflection test: how often the obvious answer wins',
         kind: 'bar',
         groupBy: 'q.code',

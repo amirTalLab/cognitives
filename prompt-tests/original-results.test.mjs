@@ -146,3 +146,25 @@ test('a chart shape that cannot draw the comparison warns', () => {
   const warnings = messages(def({ kind: 'scatter', groupBy: 'participant', original: STROOP }));
   assert.ok(warnings.some(m => /cannot draw them/.test(m)), warnings.join('\n'));
 });
+
+test('every built-in chart with the paper\'s figures draws each of them on a bar of its own', async () => {
+  const { generateMockRows } = await import('../lib/experiment-runtime/aggregate.ts');
+  const ports = await import('../lib/experiment-runtime/ports.ts');
+  const probe = await import('../lib/experiment-runtime/generality-probe.ts');
+  const defs = [...Object.values(ports), ...Object.values(probe)].filter(d => d?.slug && d.dashboard);
+  let charts = 0;
+  for (const def of defs) {
+    const rows = generateMockRows(def);
+    for (const chart of def.dashboard.charts.filter(c => c.original)) {
+      charts++;
+      const points = withOriginal(chart, aggregate(chart, rows));
+      assert.deepEqual(unmatchedOriginals(chart, points), [], `${def.slug}: ${chart.title}`);
+      const drawn = points.filter(p => p[ORIGINAL_KEY] !== undefined).length;
+      assert.equal(drawn, Object.keys(chart.original.values).length, `${def.slug}: ${chart.title}`);
+      assert.match(chart.original.source, /\(\d{4}\)/, `${def.slug}: the source names the paper and year`);
+    }
+  }
+  // Bouba-kiki, DRM ×2, the disease problem, rotation, the testing effect, visual search,
+  // the flanker task and semantic priming.
+  assert.ok(charts >= 9, `${charts} charts`);
+});

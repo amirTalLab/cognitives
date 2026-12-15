@@ -115,7 +115,13 @@ export const FLANKER: ExperimentDefinition = {
   },
   store: ['congruency', 'targetDirection'],
   dashboard: {
-    charts: [{ title: 'RT by congruency', kind: 'bar', groupBy: 'congruency', measure: 'meanRt', yLabel: 'RT (ms)', errorBars: true }],
+    charts: [{
+      title: 'RT by congruency', kind: 'bar', groupBy: 'congruency', measure: 'meanRt', yLabel: 'RT (ms)', errorBars: true,
+      // Only in a graph in the paper (Fig. 1), read at the closest spacing (0.06°), the one
+      // like these touching arrows: noise identical to the target vs response-incompatible
+      // noise. The paper had no neutral flankers of this kind, so that bar has none.
+      original: { source: 'Eriksen & Eriksen (1974), Fig. 1, closest spacing — approximate, read from the graph', values: { congruent: 480, incongruent: 545 } },
+    }],
   },
 };
 

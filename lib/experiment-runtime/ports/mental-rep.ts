@@ -235,6 +235,23 @@ export const MENTAL_REP_PORT: ExperimentDefinition = {
 
   thanks: { showResults: true },
 
+  // The demo had no effects at all, so Mock Data drew a flat line at every angle and every
+  // distance — the opposite of both findings. Rotation is slower overall and rises steadily
+  // with the angle (Shepard & Metzler); scanning time rises with the distance (Kosslyn).
+  mock: {
+    participants: 15, baseRtMs: 1000, baseAccuracy: 0.93,
+    effects: [
+      { factor: 'stage', level: 'rotation', rtDeltaMs: 500 },
+      { factor: 'pair.angle', level: 60, rtDeltaMs: 450 },
+      { factor: 'pair.angle', level: 120, rtDeltaMs: 900, accuracyDelta: -0.04 },
+      { factor: 'pair.angle', level: 180, rtDeltaMs: 1350, accuracyDelta: -0.08 },
+      // By band, which every participant has: the finer distance bins come from a random
+      // sample of map pairs, so a bin can be missing for someone.
+      { factor: 'pair.band', level: 'medium', rtDeltaMs: 150 },
+      { factor: 'pair.band', level: 'long', rtDeltaMs: 320 },
+    ],
+  },
+
   dashboard: {
     stats: [
       {
@@ -274,6 +291,8 @@ export const MENTAL_REP_PORT: ExperimentDefinition = {
         title: 'Rotation time by angle',
         description: 'Correct trials only. A straight rise is the classic result: the figure '
           + 'appears to be turned at a steady rate, so twice the angle costs twice the time.',
+        // Only in a graph in the paper (Fig. 2A, picture-plane "same" pairs), so read off it.
+        original: { source: 'Shepard & Metzler (1971), Fig. 2A — approximate, read from the graph', values: { 0: 1200, 60: 2400, 120: 3600, 180: 4700 } },
         kind: 'line',
         groupBy: 'pair.angle',
         measure: 'meanRt',

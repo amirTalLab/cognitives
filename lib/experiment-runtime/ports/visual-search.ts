@@ -170,6 +170,10 @@ export const VISUAL_SEARCH_PORT: ExperimentDefinition = {
     charts: [
       {
         title: 'Search time by set size, target present vs absent',
+        // Computed from the paper's Table 1: conjunction search, target present, RT = 398 +
+        // 28.7 ms per item. Its displays held 1-30 items of every kind; here the set size is
+        // the items sharing the target's colour, so compare the slope rather than the level.
+        original: { source: 'Treisman & Gelade (1980), Exp. 1, Table 1 — target present, computed from 398 + 28.7 ms per item', values: { 1: 427, 2: 455, 4: 513, 8: 628 } },
         description: 'The slope is the cost of each extra item. An absent trial has to check '
           + 'everything before answering, so its slope is about twice as steep.',
         kind: 'line',

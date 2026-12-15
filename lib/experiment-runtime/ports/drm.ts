@@ -295,6 +295,8 @@ export const DRM_PORT: ExperimentDefinition = {
         ofResponse: ['think_yes', 'sure_yes'],
         filter: { stage: 'recognition' },
         errorBars: true,
+        // Experiment 1, stated in the text: hit rate 86%, critical lures .84, unrelated lures 2%.
+        original: { source: 'Roediger & McDermott (1995), Exp. 1', values: { studied: 86, critical_lure: 84, unrelated_foil: 2 } },
         groups: [
           { value: 'studied', label: 'Studied' },
           { value: 'critical_lure', label: 'Critical Lure' },
@@ -312,6 +314,8 @@ export const DRM_PORT: ExperimentDefinition = {
         ofResponse: 'recalled',
         filter: { stage: 'recall' },
         errorBars: true,
+        // Experiment 1, stated in the text: studied words .65, the critical lure .40.
+        original: { source: 'Roediger & McDermott (1995), Exp. 1', values: { studied: 65, critical_lure: 40 } },
         groups: [
           { value: 'studied', label: 'Studied words' },
           { value: 'critical_lure', label: 'Critical lure' },

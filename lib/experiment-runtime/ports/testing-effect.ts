@@ -239,6 +239,9 @@ export const TESTING_EFFECT_PORT: ExperimentDefinition = {
     charts: [
       {
         title: 'Recalled a week later, by what was done in between',
+        // Experiment 1, one week later, stated in the text: tested 56%, restudied 42%. Prose
+        // passages rather than word pairs, and no studied-once group, so that bar has none.
+        original: { source: 'Roediger & Karpicke (2006), Exp. 1, 1 week', values: { restudy: 42, retrieval: 56 } },
         description: 'The whole finding. Retrieval practice should beat restudying, even '
           + 'though restudying feels more productive at the time — and it is the comparison '
           + 'with baseline that shows going over them at all was worth anything.',

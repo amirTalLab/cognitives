@@ -165,6 +165,8 @@ export const BOUBA_KIKI_PORT: ExperimentDefinition = {
         errorBars: true,
         referenceLine: 50,
         groups: [{ value: 'Bouba' }, { value: 'Kiki' }, { value: 'Control' }],
+        // Stated in the text: "95% of people pick the left as kiki and the right as bouba".
+        original: { source: 'Ramachandran & Hubbard (2001), p. 19', values: { Bouba: 95, Kiki: 95 } },
         yLabel: 'Conventional match (%)',
       },
       {
