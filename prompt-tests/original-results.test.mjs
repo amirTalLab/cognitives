@@ -190,3 +190,123 @@ test('reloading a published experiment keeps the paper\'s numbers, the cards\' i
   assert.match(field, /Reflection test correct — 41%/);   // a card's single number
   assert.match(field, /Frederick \(2005\)/);
 });
+
+// ─── The pipeline review (December 2026) ───────────────────────────────────────
+
+test('the paper step may read a graph when nothing is stated, marked ≈, and the build labels it', async () => {
+  const { specSystem, definitionSystem } = await import('../lib/create-project/prompts.ts');
+  const spec = specSystem('(skill)');
+  assert.match(spec, /A graph only when nothing is stated/);
+  assert.match(spec, /≈<number><unit>.*\(read from Fig\. N\)/);
+  assert.match(spec, /a stated number is never replaced by a reading/);
+  assert.match(spec, /[Nn]ever estimate/);                   // the honesty rule stays
+  assert.doesNotMatch(spec, /never read a value off a figure/);
+  const build = definitionSystem('(skill)', '(schema)');
+  assert.match(build, /approximate, read from Fig\. N/);
+});
+
+test('a paper name matches its bar whatever its capitals, spaces or underscores — never by guessing', () => {
+  const pts = [{ group: 'congruent', value: 500 }, { group: 'critical_lure', value: 70 }, { group: 'Rp+', value: 70 }, { group: 'Rp-', value: 40 }];
+  const c = { title: 'x', groupBy: 'g', measure: 'meanRt', original: { source: 'P (2000)', values: { Congruent: 480, 'critical lure': 84, 'Rp-': 38 } } };
+  const drawn = withOriginal(c, pts);
+  assert.equal(drawn[0][ORIGINAL_KEY], 480);
+  assert.equal(drawn[1][ORIGINAL_KEY], 84);
+  assert.equal(drawn[2][ORIGINAL_KEY], undefined);   // "Rp+" is not "Rp-"
+  assert.equal(drawn[3][ORIGINAL_KEY], 38);
+  assert.deepEqual(unmatchedOriginals(c, drawn), []);
+  // Two keys that both fit loosely: neither is used, and both are reported.
+  const twice = { ...c, original: { source: 'P (2000)', values: { Congruent: 1, CONGRUENT: 2 } } };
+  const d2 = withOriginal(twice, pts);
+  assert.equal(d2[0][ORIGINAL_KEY], undefined);
+  assert.deepEqual(unmatchedOriginals(twice, d2).sort(), ['CONGRUENT', 'Congruent']);
+});
+
+test('the checker accepts a differently-capitalised name and still reports a wrong one', () => {
+  const ok = def({ original: { source: 'P (2000)', values: { Congruent: 480 } } });
+  assert.ok(!messages(ok).some(m => /original figure for "Congruent"/.test(m)), messages(ok).join('\n'));
+  const wrong = def({ original: { source: 'P (2000)', values: { Neutralish: 480 } } });
+  assert.ok(messages(wrong).some(m => /original figure for "Neutralish"/.test(m)));
+});
+
+test('a chart of several lines carries a figure per line ("group|line"), each on its own line', () => {
+  const pts = [
+    { group: 'English', value: 0, congruent: 600, incongruent: 700 },
+    { group: 'Hebrew', value: 0, congruent: 620, incongruent: 690 },
+  ];
+  const c = { title: 'x', groupBy: 'lang', seriesBy: 'cong', measure: 'meanRt',
+    original: { source: 'P (2000)', values: { 'English|congruent': 650, 'English|Incongruent': 850, 'Hebrew|banana': 1 } } };
+  const drawn = withOriginal(c, pts);
+  assert.equal(drawn[0][`${ORIGINAL_KEY}:congruent`], 650);
+  assert.equal(drawn[0][`${ORIGINAL_KEY}:incongruent`], 850);       // matched loosely
+  assert.equal(drawn[1][`${ORIGINAL_KEY}:congruent`], undefined);
+  assert.equal(drawn[0][ORIGINAL_KEY], undefined);                   // no whole-group bar
+  assert.deepEqual(unmatchedOriginals(c, drawn), ['Hebrew|banana']);
+  // On a chart without lines, "group|line" is reported rather than silently dropped.
+  const flat = def({ original: { source: 'P (2000)', values: { 'left|x': 5 } } });
+  assert.ok(messages(flat).some(m => /only for a chart with "seriesBy"/.test(m)), messages(flat).join('\n'));
+});
+
+test('the dashboard check says when the demo shows the opposite of the paper, or nothing', async () => {
+  const { demoCheck } = await import('../lib/experiment-runtime/demo-check.ts');
+  const base = {
+    slug: 'vsPaper', version: 1, title: 'T', titleHe: 'ט', category: 'ATTENTION',
+    instructions: { en: 'Go.', he: 'קדימה.' },
+    factors: [{ name: 'side', levels: ['easy', 'hard'] }],
+    repetitions: 10,
+    trial: {
+      phases: [{ name: 'go', display: { kind: 'text', text: '{side}' }, awaitsResponse: true, startsClock: true }],
+      response: { kind: 'choice', options: [{ value: 'easy', label: 'E' }, { value: 'hard', label: 'H' }] },
+      correct: { kind: 'matchesFactor', factor: 'side' },
+    },
+    store: ['side'],
+    dashboard: { charts: [{ title: 'RT', groupBy: 'side', measure: 'meanRt', original: { source: 'P (2000)', values: { easy: 500, hard: 700 } } }] },
+  };
+  const said = d => demoCheck(d).map(i => i.message);
+  const right = { ...base, mock: { participants: 6, baseRtMs: 500, baseAccuracy: 0.95, effects: [{ factor: 'side', level: 'hard', rtDeltaMs: 200 }] } };
+  assert.deepEqual(said(right), []);
+  const reversed = { ...base, mock: { participants: 6, baseRtMs: 700, baseAccuracy: 0.95, effects: [{ factor: 'side', level: 'easy', rtDeltaMs: 200 }] } };
+  assert.ok(said(reversed).some(m => /opposite of the paper/.test(m)), said(reversed).join('\n'));
+  // No effect at all: mental rotation's demo was flat before it was given one.
+  const flat = { ...base, mock: { participants: 6, baseRtMs: 600, baseAccuracy: 0.95 } };
+  assert.ok(said(flat).some(m => /no difference where the paper found one/.test(m)), said(flat).join('\n'));
+  // A paper difference too small to hold the demo to is never compared.
+  const tiny = { ...reversed, dashboard: { charts: [{ ...base.dashboard.charts[0], original: { source: 'P (2000)', values: { easy: 500, hard: 520 } } }] } };
+  assert.ok(!said(tiny).some(m => /opposite|no difference/.test(m)));
+  // A paper name that matches no drawn bar is reported, groups from the items included.
+  const typo = { ...right, dashboard: { charts: [{ ...base.dashboard.charts[0], original: { source: 'P (2000)', values: { esay: 500, hard: 700 } } }] } };
+  assert.ok(said(typo).some(m => /figures for "esay", which match no bar/.test(m)), said(typo).join('\n'));
+});
+
+test('the reasoning battery\'s old demo would have been caught: the frame reversed', async () => {
+  const { demoCheck } = await import('../lib/experiment-runtime/demo-check.ts');
+  const { LOGICS_PORT } = await import('../lib/experiment-runtime/ports.ts');
+  const reversed = { ...LOGICS_PORT, mock: { ...LOGICS_PORT.mock, effects: [
+    ...LOGICS_PORT.mock.effects.filter(e => !e.where),
+    { factor: 'group.label', level: 'A', where: { 'q.code': 'Q-FRAME-2' }, chooses: { certain: 0.2 } },
+    { factor: 'group.label', level: 'B', where: { 'q.code': 'Q-FRAME-2' }, chooses: { certain: 0.8 } },
+  ] } };
+  assert.ok(demoCheck(reversed).some(i => /disease problem.*opposite of the paper/.test(i.message)),
+    demoCheck(reversed).map(i => i.message).join('\n'));
+  assert.ok(!demoCheck(LOGICS_PORT).some(i => /opposite|no difference/.test(i.message)));
+});
+
+test('a proportion written where a percentage belongs is reported, on a chart and a card', () => {
+  const asProportions = def({ measure: 'accuracy', original: { source: 'P (2000)', values: { congruent: 0.78, incongruent: 0.62 } } });
+  assert.ok(messages(asProportions).some(m => /look like proportions/.test(m)));
+  const asPercent = def({ measure: 'accuracy', original: { source: 'P (2000)', values: { congruent: 78, incongruent: 62 } } });
+  assert.ok(!messages(asPercent).some(m => /look like proportions/.test(m)));
+  const rt = def({ measure: 'meanRt', original: { source: 'P (2000)', values: { congruent: 0.5, incongruent: 0.7 } } });
+  assert.ok(!messages(rt).some(m => /look like proportions/.test(m)));
+  const card = { ...def({}), dashboard: { charts: def({}).dashboard.charts, stats: [{ label: 'Correct', measure: 'accuracy', original: { source: 'P (2000)', value: 0.41 } }] } };
+  assert.ok(messages(card).some(m => /looks like a proportion/.test(m)), messages(card).join('\n'));
+});
+
+test('mental rotation\'s old demo would have been caught: a flat line where the paper rises', async () => {
+  const { demoCheck } = await import('../lib/experiment-runtime/demo-check.ts');
+  const { MENTAL_REP_PORT } = await import('../lib/experiment-runtime/ports.ts');
+  const { mock: _drop, ...noDemo } = MENTAL_REP_PORT;
+  void _drop;
+  const said = demoCheck(noDemo).map(i => i.message);
+  assert.ok(said.some(m => /Rotation time by angle.*no difference where the paper found one/.test(m)), said.join('\n'));
+  assert.ok(!demoCheck(MENTAL_REP_PORT).some(i => /no difference|opposite/.test(i.message)));
+});

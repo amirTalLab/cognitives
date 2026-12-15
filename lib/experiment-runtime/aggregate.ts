@@ -894,12 +894,37 @@ function groupLabel(chart: ChartSpec, group: string): string {
 export function originalValue(chart: ChartSpec, group: string): number | undefined {
   const values = chart.original?.values;
   if (!values) return undefined;
-  if (typeof values[group] === 'number') return values[group];
+  const key = originalKeyFor(chart, group);
+  return key !== undefined && typeof values[key] === 'number' ? values[key] : undefined;
+}
 
-  // `group` here is already the label, so map it back to the value it was renamed from.
+/**
+ * A name as the paper and the chart may each spell it: "Critical lure", "critical_lure" and
+ * "critical-lure" are one group. Case, spaces, hyphens and underscores only — never signs or
+ * digits, so "Rp+" and "Rp-" stay two groups.
+ */
+export function looseName(name: string): string {
+  return name.toLowerCase().replace(/[\s_\-–—]+/g, '');
+}
+
+/**
+ * Which key of the chart's original figures belongs to this group, if any.
+ *
+ * Exactly first, by the group's value or the label `groups` renamed it to. Then loosely
+ * (`looseName`), but only when exactly one key matches: the paper's "Congruent" over a chart's
+ * "congruent" drew nothing at all before, and the class read their own bar as the finding.
+ */
+export function originalKeyFor(chart: ChartSpec, group: string): string | undefined {
+  const values = chart.original?.values;
+  if (!values) return undefined;
+  // `group` is what the chart shows — the label where `groups` renamed it — so the value it
+  // was renamed from is a name for it too.
   const named = chart.groups?.find(g => (g.label ?? String(g.value)) === group);
-  const underlying = named ? String(named.value) : undefined;
-  return underlying !== undefined && typeof values[underlying] === 'number' ? values[underlying] : undefined;
+  const names = [group, ...(named ? [String(named.value), named.label ?? ''] : [])].filter(Boolean);
+  for (const name of names) if (typeof values[name] === 'number') return name;
+  const wanted = new Set(names.map(looseName));
+  const loose = Object.keys(values).filter(k => wanted.has(looseName(k)));
+  return loose.length === 1 ? loose[0] : undefined;
 }
 
 /** The key the original series is plotted under. Never a group's own name. */
@@ -913,22 +938,76 @@ export const ORIGINAL_KEY = '__original';
  */
 export function withOriginal(chart: ChartSpec, points: ChartPoint[]): ChartPoint[] {
   if (!chart.original) return points;
+  const lines = seriesOfPoints(points);
   return points.map(p => {
+    let out: ChartPoint = p;
     const value = originalValue(chart, p.group);
-    return value === undefined ? p : { ...p, [ORIGINAL_KEY]: value };
+    if (value !== undefined) out = { ...out, [ORIGINAL_KEY]: value };
+    // A chart with several lines can carry one figure per line: "English|congruent".
+    for (const line of lines) {
+      const key = originalSeriesKeyFor(chart, p.group, line);
+      if (key !== undefined) out = { ...out, [originalSeriesKey(line)]: chart.original!.values[key] };
+    }
+    return out;
   });
+}
+
+/** Where a line's own paper figure is plotted: one key per line, never a group's name. */
+export function originalSeriesKey(line: string): string {
+  return `${ORIGINAL_KEY}:${line}`;
+}
+
+/** The lines (series) a set of chart points carries, as they are named on the chart. */
+export function seriesOfPoints(points: ChartPoint[]): string[] {
+  const names = new Set<string>();
+  for (const p of points) {
+    for (const k of Object.keys(p)) {
+      if (k === 'group' || k === 'value' || k === 'sem' || k.endsWith('__sem') || k.startsWith(ORIGINAL_KEY)) continue;
+      names.add(k);
+    }
+  }
+  return [...names];
+}
+
+/**
+ * The key of a "group|line" figure for this group and line, matched as groups are — exactly,
+ * then loosely when exactly one key fits.
+ */
+export function originalSeriesKeyFor(chart: ChartSpec, group: string, line: string): string | undefined {
+  const values = chart.original?.values;
+  if (!values) return undefined;
+  const paired = Object.keys(values).filter(k => k.includes('|'));
+  if (!paired.length) return undefined;
+  const named = chart.groups?.find(g => (g.label ?? String(g.value)) === group);
+  const groupNames = [group, ...(named ? [String(named.value)] : [])];
+  const exact = paired.find(k => {
+    const [g, l] = k.split('|');
+    return groupNames.includes(g) && l === line;
+  });
+  if (exact) return exact;
+  const looseGroups = new Set(groupNames.map(looseName));
+  const loose = paired.filter(k => {
+    const [g, l] = k.split('|');
+    return looseGroups.has(looseName(g)) && looseName(l ?? '') === looseName(line);
+  });
+  return loose.length === 1 ? loose[0] : undefined;
 }
 
 /** Groups the original names that no chart point matches — a typo plots nothing at all. */
 export function unmatchedOriginals(chart: ChartSpec, points: ChartPoint[]): string[] {
   if (!chart.original) return [];
-  const plotted = new Set<string>();
+  // The same matching the chart draws with, so this never disagrees with what is on screen.
+  const lines = seriesOfPoints(points);
+  const used = new Set<string>();
   for (const p of points) {
-    plotted.add(p.group);
-    const named = chart.groups?.find(g => (g.label ?? String(g.value)) === p.group);
-    if (named) plotted.add(String(named.value));
+    const key = originalKeyFor(chart, p.group);
+    if (key !== undefined) used.add(key);
+    for (const line of lines) {
+      const paired = originalSeriesKeyFor(chart, p.group, line);
+      if (paired !== undefined) used.add(paired);
+    }
   }
-  return Object.keys(chart.original.values).filter(name => !plotted.has(name));
+  return Object.keys(chart.original.values).filter(name => !used.has(name));
 }
 
 type StatSpec = NonNullable<ExperimentDefinition['dashboard']['stats']>[number];

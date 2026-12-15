@@ -565,3 +565,38 @@ test('a tap is saved with how far, and which way, it missed the target', async (
   expect(Math.abs(row.payload.location_dy)).toBeLessThan(0.02);
   expect(row.payload.location_error).toBeCloseTo(Math.abs(row.payload.location_dx), 1);
 });
+
+// ─── The paper's figures, per line (the pipeline review) ───────────────────────
+
+test('a chart of several lines shows the paper\'s figure beside each line, in its colour', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.route('**/rest/v1/**', r => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+  const def = {
+    ...common, slug: 'e2ePerLine',
+    factors: [{ name: 'lang', levels: ['English', 'Hebrew'] }, { name: 'cong', levels: ['congruent', 'incongruent'] }],
+    repetitions: 3,
+    trial: {
+      phases: [{ name: 'go', display: { kind: 'text', text: '{lang}' }, awaitsResponse: true, startsClock: true }],
+      response: twoButtons, correct: { kind: 'none' },
+    },
+    store: ['lang', 'cong'],
+    mock: { participants: 4, baseRtMs: 600, baseAccuracy: 0.9 },
+    dashboard: { charts: [{ kind: 'bar', title: 'Per line', groupBy: 'lang', seriesBy: 'cong', measure: 'meanRt',
+      original: { source: 'Paper (2000)', values: { 'English|congruent': 650, 'English|Incongruent': 850, 'Hebrew|congruent': 640, 'Hebrew|incongruent': 830 } } }] },
+  };
+  await page.addInitScript(d => {
+    sessionStorage.setItem('cognitives_preview_definitions', JSON.stringify({ [d.slug]: d }));
+    sessionStorage.setItem('ss_teacher_authed', '1');
+  }, def);
+  await page.setViewportSize(PHONE);
+  await page.goto(`/run/${def.slug}/teacher`);
+  await page.getByRole('button', { name: 'Mock Data' }).click({ timeout: 30_000 });
+  // Before Reveal: only the paper's bars, one legend entry per line.
+  await expect(page.getByText('Original study: congruent')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Original study: incongruent')).toBeVisible();
+  await expect(page.locator('.recharts-bar-rectangle')).toHaveCount(4);
+  // After Reveal: each line's class bars join them — eight bars, the paper's and the class's.
+  await page.getByRole('button', { name: 'Reveal' }).first().click();
+  await expect(page.locator('.recharts-bar-rectangle')).toHaveCount(8, { timeout: 10_000 });
+  await expect(page.getByText('Original study: Paper (2000)')).toBeVisible();
+});

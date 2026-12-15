@@ -247,7 +247,8 @@ export const SPEC_PLACEHOLDERS: Record<string, string> = {
   // every chart, just with nothing to compare the class against.
   originalResults: 'The numbers the paper reports, one line per measure, in chart units — '
     + 'e.g. "Recall accuracy — low load: 96%, high load: 78%". Percent for proportions, ms '
-    + 'for reaction times. Only figures the paper states; "not reported" is a fine answer.',
+    + 'for reaction times. Figures the paper states; a value read off a graph only when none '
+    + 'is stated, marked ≈ with its figure ("≈340ms (Fig. 2)"). "not reported" is a fine answer.',
 };
 
 /** Token counts returned alongside every real API response. */

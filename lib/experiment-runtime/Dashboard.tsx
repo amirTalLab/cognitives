@@ -20,7 +20,7 @@ import {
 import { verifyPassword } from '@/lib/auth';
 import type { ExperimentDefinition, ChartSpec } from './schema';
 import {
-  aggregate, aggregateXY, generateMockRows, measureLabel, ORIGINAL_KEY, ResultRow, seriesNames,
+  aggregate, aggregateXY, generateMockRows, measureLabel, ORIGINAL_KEY, originalSeriesKey, ResultRow, seriesNames,
   formatStat, statValue, unmatchedOriginals, withOriginal,
 } from './aggregate';
 
@@ -84,6 +84,12 @@ function ChartView({ chart, def, rows, revealed }: {
   const originalLabel = chart.original?.label ?? 'Original study';
   const showOriginal = !!chart.original && (chart.kind === 'bar' || chart.kind === 'histogram' || chart.kind === 'line');
   const missed = unmatchedOriginals(chart, all);
+  // A chart with several lines may carry the paper's figure for each ("English|congruent"):
+  // drawn in that line's own colour, faded, beside it — so each comparison is with its match.
+  const pairedLines = showOriginal
+    ? series.filter(s => data.some(d => typeof (d as Record<string, unknown>)[originalSeriesKey(s)] === 'number'))
+    : [];
+  const hasGroupOriginal = showOriginal && data.some(d => typeof (d as Record<string, unknown>)[ORIGINAL_KEY] === 'number');
 
   // Named rather than silent: a truncated chart that does not say so is a misread waiting
   // to happen, and the fix is usually to group by a condition instead of a per-item field.
@@ -179,10 +185,15 @@ function ChartView({ chart, def, rows, revealed }: {
           {axes}
           {/* Drawn first and always, like the bars: dashed and muted, because it is the
               paper's reported course rather than anything measured in this room. */}
-          {showOriginal && (
+          {hasGroupOriginal && (
             <Line type="linear" dataKey={ORIGINAL_KEY} name={originalLabel} stroke="#6b7280"
               strokeWidth={2} strokeDasharray="6 4" dot={{ r: 3 }} connectNulls />
           )}
+          {pairedLines.map(s => (
+            <Line key={`orig-${s}`} type="linear" dataKey={originalSeriesKey(s)} name={`${originalLabel}: ${s}`}
+              stroke={SERIES_COLORS[series.indexOf(s) % SERIES_COLORS.length]} strokeOpacity={0.55}
+              strokeWidth={2} strokeDasharray="6 4" dot={{ r: 3 }} connectNulls />
+          ))}
           {revealed && (series.length
             ? series.map((s, i) => (
                 <Line key={s} type="linear" dataKey={s} name={s}
@@ -256,17 +267,27 @@ function ChartView({ chart, def, rows, revealed }: {
         {/* First child, so it draws on the LEFT of each group, and never gated on Reveal:
             the published result is what the class reads and predicts from, and their own
             data is what appears beside it when the lecturer reveals. */}
-        {showOriginal && (
+        {hasGroupOriginal && (
           <Bar dataKey={ORIGINAL_KEY} name={originalLabel} fill="#6b7280" />
         )}
+        {/* Per line, the paper's bar comes first in that line's colour, faded, and the class's
+            beside it — read pair by pair. The paper's bars show before Reveal as above. */}
+        {pairedLines.length > 0 && !revealed && pairedLines.map(s => (
+          <Bar key={`orig-${s}`} dataKey={originalSeriesKey(s)} name={`${originalLabel}: ${s}`}
+            fill={SERIES_COLORS[series.indexOf(s) % SERIES_COLORS.length]} fillOpacity={0.35} />
+        ))}
         {revealed && (series.length
-          ? series.map((s, i) => (
+          ? series.flatMap((s, i) => [
+              ...(pairedLines.includes(s) ? [
+                <Bar key={`orig-${s}`} dataKey={originalSeriesKey(s)} name={`${originalLabel}: ${s}`}
+                  fill={SERIES_COLORS[i % SERIES_COLORS.length]} fillOpacity={0.35} />,
+              ] : []),
               <Bar key={s} dataKey={s} name={s} fill={SERIES_COLORS[i % SERIES_COLORS.length]}>
                 {chart.errorBars !== false && (
                   <ErrorBar dataKey={`${s}__sem`} width={4} strokeWidth={1.5} stroke="#6b7280" direction="y" />
                 )}
-              </Bar>
-            ))
+              </Bar>,
+            ])
           : (
             <Bar dataKey="value" name={label} fill="#a78bfa">
               {chart.errorBars !== false && (

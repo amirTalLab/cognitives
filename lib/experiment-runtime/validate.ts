@@ -21,6 +21,7 @@ import { ONBOARDING_COMPONENTS, PHASE_COMPONENTS } from './component-names';
 import { SANDBOX_MAX_SCRIPT, scriptSyntaxError } from './sandbox';
 import { dryRun } from './dryrun';
 import { demoCheck } from './demo-check';
+import { looseName } from './aggregate';
 
 /** The places a positioned option can sit — kept in step with positionedPlace in DisplayView. */
 const POSITIONS: string[] = [
@@ -249,6 +250,15 @@ function assignedTrials(def: ExperimentDefinition): boolean {
   const as = def.assign?.as;
   if (!as) return false;
   return def.factors.some(f => typeof f.from === 'string' && f.from.startsWith(`{${as}.`));
+}
+
+/**
+ * Figures that read as proportions (.78) where a percentage (78) is meant: every one between
+ * 0 and 1, and at least one strictly between — 0 and 1 alone could be either.
+ */
+function looksLikeProportions(values: number[]): boolean {
+  const nums = values.filter(v => Number.isFinite(v));
+  return nums.length > 0 && nums.every(v => v >= 0 && v <= 1) && nums.some(v => v > 0 && v < 1);
 }
 
 /** A block of questions that bring their own answers: options from the item. */
@@ -1488,6 +1498,9 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
       const o = stat.original as unknown as Record<string, unknown>;
       if (!o || typeof o !== 'object' || typeof o.source !== 'string' || !o.source || !Number.isFinite(o.value)) {
         err(`Stat "${stat.label}": "original" must be { "source": "Author (year)", "value": <number> }.`);
+      } else if ((stat.measure === 'accuracy' || stat.measure === 'proportion') && !stat.difference
+                 && looksLikeProportions([Number(o.value)])) {
+        warn(`Stat "${stat.label}" is a percentage, but its original figure (${String(o.value)}) looks like a proportion. Write 41 for .41.`);
       }
     }
     if (stat.measure !== 'correlation') {
@@ -1529,14 +1542,29 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
       const labels = chart.groups?.map(g => (g.label ?? String(g.value))) ?? [];
       const known = new Set([...(levels ?? []), ...labels, ...(chart.groups?.map(g => String(g.value)) ?? [])]);
       if (known.size > 0) {
-        for (const name of Object.keys(chart.original.values)) {
-          if (!known.has(name)) {
+        // Matched as the chart matches it (aggregate.ts, originalKeyFor): "Congruent" draws on
+        // the "congruent" bar, so it is not reported as missing.
+        const loose = new Set([...known].map(looseName));
+        for (const key of Object.keys(chart.original.values)) {
+          // "group|line" names a line's own figure; its group is what is checked here (the
+          // dashboard check, which has the drawn lines, checks the rest).
+          const name = key.includes('|') ? key.split('|')[0] : key;
+          if (key.includes('|') && !chart.seriesBy) {
+            warn(`Chart "${chart.title}" has an original figure for "${key}", but "group|line" is only for a chart with "seriesBy" — it would not be drawn.`);
+            continue;
+          }
+          if (!known.has(name) && !loose.has(looseName(name))) {
             warn(`Chart "${chart.title}" has an original figure for "${name}", which is not one of its groups (${[...known].join(', ')}), so it would not be drawn.`);
           }
         }
       }
       if (chart.kind !== 'bar' && chart.kind !== 'histogram' && chart.kind !== 'line') {
         warn(`Chart "${chart.title}" carries the original study's numbers, but a ${chart.kind} chart cannot draw them. Use a bar or line chart.`);
+      }
+      // A percentage chart's axis runs 0-100: a paper's ".78" left as 0.78 is a sliver on the
+      // floor, and the comparison reads as the class doing a hundred times better.
+      if ((chart.measure === 'accuracy' || chart.measure === 'proportion') && looksLikeProportions(Object.values(chart.original.values))) {
+        warn(`Chart "${chart.title}" shows percentages, but its original figures (${Object.values(chart.original.values).join(', ')}) look like proportions. Write 78 for .78.`);
       }
     }
   }

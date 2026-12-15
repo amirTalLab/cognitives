@@ -125,13 +125,22 @@ it reports, whether or not you expect a chart for it:
 
     <measure name> — <condition>: <number><unit>, <condition>: <number><unit>[, n.s.]
 
-Four rules:
+and, for a result the paper shows ONLY in a graph:
+
+    <measure name> — <condition>: ≈<number><unit>, <condition>: ≈<number><unit> (read from Fig. N)
+
+Five rules:
 - **Chart units.** Percent for accuracy and proportions, milliseconds for reaction times.
   A paper reporting a proportion of .78 is written here as 78%, and 2.91 s as 2910ms. The
   numbers are drawn straight onto an axis, so a proportion left as .78 plots as nothing.
-- **Reported only.** Copy what is stated. Never estimate, never read a value off a figure,
-  never carry one over from a neighbouring condition or a different experiment in the same
-  paper. An invented comparison is worse than no comparison, because it looks authoritative.
+- **Stated first.** Copy what the text or a table states. Never estimate, never carry a value
+  over from a neighbouring condition or a different experiment in the same paper. An invented
+  comparison is worse than no comparison, because it looks authoritative.
+- **A graph only when nothing is stated.** Many classic papers give their main result only as
+  a plotted figure. Then read each point off that figure against its axis, carefully and no
+  more precisely than the axis allows, mark every such number with ≈ and name the figure.
+  Never mix the two: a stated number is never replaced by a reading, and a reading is never
+  written without ≈.
 - **Include the null results.** "No RT difference" is a finding, and usually the one that
   rules out the boring explanation of the main effect. Write the two means and mark it n.s.
 - **Include the manipulation check.** How well subjects did on the loading, distractor or
@@ -139,8 +148,8 @@ Four rules:
   variable and it is easy to skip, and skipping it leaves a class unable to tell a failed
   manipulation from a failed effect.
 
-Write "not reported" when the paper gives no usable figures. That is a normal answer for an
-older paper, or one that only plots its results without stating them.`,
+Write "not reported" when the paper gives no usable figures, stated or plotted, for the chosen
+experiment's measures.`,
   );
 }
 
@@ -231,7 +240,7 @@ Points worth care, because they are where definitions usually go wrong:
 - When the cross produces a cell the task cannot answer — comparing a number with itself, a "same" trial built from two different items — list it in "exclude" rather than scoring it arbitrarily or inventing an extra response for it.
 - Every "{reference}" must name a factor you defined, or a field of a pool item.
 - Fill in "mock" with the effect the paper reports. It is what lets a lecturer demonstrate the result with no participants, so the numbers should reproduce the published finding.
-- The spec's "Reported results" field is the paper's own numbers, already converted to chart units. You cannot see the paper, so it is the only source you have and everything in it should end up on screen. Add "original" to each chart whose measure it covers: { "source": "Author (year), Exp. N", "values": { "<group>": <number> } }, one number per group, keyed by that group's value (or its label, where "groups" gives one). A finding the paper states as ONE number — a correlation, an effect in ms, an overall percentage — goes on the matching stat card: "original": { "source": "Author (year)", "value": <number> }, in the card's own units. Never estimate a number that field does not give, and never carry one across to a different measure or condition — a missing comparison is honest, an invented one is not. "not reported" means no chart gets an "original".
+- The spec's "Reported results" field is the paper's own numbers, already converted to chart units. You cannot see the paper, so it is the only source you have and everything in it should end up on screen. Add "original" to each chart whose measure it covers: { "source": "Author (year), Exp. N", "values": { "<group>": <number> } }, one number per group, keyed by that group's value (or its label, where "groups" gives one). A finding the paper states as ONE number — a correlation, an effect in ms, an overall percentage — goes on the matching stat card: "original": { "source": "Author (year)", "value": <number> }, in the card's own units. A line marked ≈ was read off a graph: keep the number and end that chart's "source" with " — approximate, read from Fig. N", so the class knows it is a reading rather than a reported figure. Never estimate a number that field does not give, and never carry one across to a different measure or condition — a missing comparison is honest, an invented one is not. "not reported" means no chart gets an "original".
 - A measure named in "Reported results" that no chart plots is a chart you have not built yet. Manipulation checks are the usual case: how subjects did on the loading or secondary task is what shows the manipulation worked, and without it a class cannot tell a failed manipulation from a failed effect. A reported null is worth plotting for the same reason — it is what rules out the dull explanation of the main effect. Prefer adding the chart over dropping the numbers.
 - Motion and time have display kinds of their own; use them, never a script, for what they cover. Moving dots (any coherence, direction, speed, lifetime, noise) are "dots", with coherence a PERCENT and direction in degrees (0 right, 90 up) — usually bound to factors. A stream of letters, words or pictures inside one trial (RSVP, attentional blink, flicker, apparent motion) is "sequence": put each trial's stream in a pool item (its list, and the right answer) so the letters and the scoring are visible in the definition, and score a typed answer with "textMatch". Something gliding or spinning is "moving". Things drawn on top of one another — a letter stream over dots, fixation over dots — are "overlay". When the test is near threshold (motion that is meant to be hard or invisible), make practice easier with "practice.set" (e.g. { "coherence": 60 }) so participants learn what to look for, and say so in the instructions.
 - Sound, video, adaptivity and trial history are declarative too — never a script. A tone is "tone" (frequency in Hz, ear left/right/both); a sound file is "sound"; a video clip is "video" (src from the uploaded assets; give its phase NO durationMs, so it ends when the clip ends — the clip's length is unknown when you write the definition); a Gabor patch is "gabor" (orientation in degrees, contrast a percent). A rule that changes after N right answers in a row is a factor with "levels" and "switchAfter": N (Wisconsin card sorting), scored with a "by"/"sets" correctness rule keyed on it; rows then carry "perseverative" and "categories_completed". Self-paced reading is the "reading" answer (segments split by "/", "critical" the 0-based segment that is the measure, from the item); for a comprehension question after it, list the question's choice step FIRST in "response" so it is the scored answer; chart reading_critical_ms with measure "mean". A Tower of Hanoi or London is the "towers" answer (pegs listed bottom first; "rule": "any" and "capacity": [3,2,1] for London; problems from a pool by reference), scored {"kind": "reported"}; chart towers_excess or towers_first_move_ms with measure "mean". Mouse tracking is "track": true on a choice with layout "positioned" and the two answers at "top-left" and "top-right" (a Start button at the bottom comes with it); chart "track_max_deviation" with measure "mean". Tapping WHERE is the "location" answer scored by "near", with "spot" to show the dot in a square of the same size; tapping in order is the "ordered" answer scored by matchesFactor against the right order. Task switching uses a "previous" factor (switch/repeat), n-back an "nBack" factor, reversal learning a "schedule" factor, probabilistic feedback a "weights" factor, a threshold or stop-signal delay a "staircase" factor (store it — its last levels are the threshold), and a running score "trial.tally". The stop-signal task: the response phase (timeoutMs ~1000) shows a "switch" on the trial type — go trials the arrow, stop trials a "sequence" with "hold": true of [arrow, the same arrow in red] and itemMs "{ssd}", so the signal comes up mid-answer; "ssd" is a staircase that moves only after stop trials ("when": {"factor": "type", "is": "stop"}, "harder": "higher", "down": 1, "up": 1); and a derived "answer" factor is the direction on go trials and "none" on stop trials, scored with matchesFactor ("none" is what a phase that runs out answers). The schema documents each on Factor and on the display and response kinds.

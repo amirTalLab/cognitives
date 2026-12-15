@@ -12,7 +12,10 @@
 // lecturer decides — but they now see it before the class does.
 
 import type { ChartSpec, ExperimentDefinition } from './schema';
-import { aggregate, aggregateXY, effectApplies, generateMockRows, statValue } from './aggregate';
+import {
+  aggregate, aggregateXY, effectApplies, generateMockRows, ORIGINAL_KEY, originalSeriesKey, seriesOfPoints, statValue,
+  unmatchedOriginals, withOriginal,
+} from './aggregate';
 import { buildTrials, lookup, planStages, seededRandom } from './trials';
 
 export interface DemoIssue {
@@ -29,6 +32,50 @@ function numbersOf(point: Record<string, unknown>): number[] {
     .filter(([k, v]) => k !== 'group' && k !== 'sem' && !k.endsWith('__sem') && typeof v === 'number' && Number.isFinite(v))
     .map(([, v]) => v as number);
 }
+
+/**
+ * Whether the demo shows the paper's finding, on a chart that carries the paper's figures.
+ *
+ * Only the paper's biggest contrast is compared — its highest group against its lowest, on
+ * each line that has figures — so the few demo participants' noise does not raise false
+ * alarms. Two faults are reported: the demo going the OTHER way (the reasoning battery's demo
+ * once had more people choosing the sure program under "400 will die"), and the demo showing
+ * no difference where the paper found one (mental rotation's demo was a flat line).
+ */
+function demoAgainstPaper(points: Record<string, unknown>[]): string[] {
+  const out: string[] = [];
+  // On a chart of several lines the class has no single "value" (it is a placeholder), and a
+  // paper figure for the whole group cannot say which line it is; only "group|line" figures
+  // are compared there, each with its own line.
+  const drawnLines = seriesOfPoints(points as never);
+  const lines: [string, string, string][] = drawnLines.length ? [] : [[ORIGINAL_KEY, 'value', '']];
+  for (const line of drawnLines) lines.push([originalSeriesKey(line), line, ` (${line})`]);
+  for (const [paperKey, demoKey, which] of lines) {
+    const pairs = points
+      .map(p => ({ group: String(p.group), paper: p[paperKey], demo: p[demoKey] }))
+      .filter((x): x is { group: string; paper: number; demo: number } =>
+        typeof x.paper === 'number' && typeof x.demo === 'number' && Number.isFinite(x.demo));
+    if (pairs.length < 2) continue;
+    const hi = pairs.reduce((a, b) => (b.paper > a.paper ? b : a));
+    const lo = pairs.reduce((a, b) => (b.paper < a.paper ? b : a));
+    const paperGap = hi.paper - lo.paper;
+    const paperScale = Math.max(Math.abs(hi.paper), Math.abs(lo.paper), 1e-9);
+    // A difference the paper itself calls small is not one to hold a demo to.
+    if (paperGap < 0.1 * paperScale) continue;
+    const demoGap = hi.demo - lo.demo;
+    const demoScale = Math.max(Math.abs(hi.demo), Math.abs(lo.demo), 1e-9);
+    const said = `the paper has "${hi.group}" ${round(hi.paper)} above "${lo.group}" ${round(lo.paper)}, `
+      + `the demo ${round(hi.demo)} and ${round(lo.demo)}`;
+    if (demoGap < -0.1 * demoScale) {
+      out.push(`the demo shows the opposite of the paper${which} — ${said}. Set "mock" so the demo shows the finding.`);
+    } else if (Math.abs(demoGap) < 0.02 * demoScale) {
+      out.push(`the demo shows no difference where the paper found one${which} — ${said}. Give "mock" the effect.`);
+    }
+  }
+  return out;
+}
+
+const round = (n: number) => (Math.abs(n) >= 100 ? Math.round(n) : Math.round(n * 10) / 10);
 
 /** Whether the answers are typed (a number or words) rather than chosen from buttons. */
 function typedAnswers(def: ExperimentDefinition): boolean {
@@ -59,6 +106,16 @@ export function demoCheck(def: ExperimentDefinition): DemoIssue[] {
       warn(`${name} shows nothing with demo data: no trial matches its "groupBy" ("${chart.groupBy}")`
         + `${chart.filter ? ' and filter' : ''}. Check that the field is stored and the filter values are ones the trials have.`);
       continue;
+    }
+    if (chart.original) {
+      const drawn = withOriginal(chart, points);
+      // Against the bars actually drawn — groups that come from the items are known only here.
+      const missed = unmatchedOriginals(chart, drawn);
+      if (missed.length) {
+        warn(`${name} has the paper's figures for ${missed.map(m => `"${m}"`).join(', ')}, which match no bar it draws `
+          + `(${drawn.map(p => `"${p.group}"`).join(', ')}), so they would not appear. Name them as the bars are named.`);
+      }
+      for (const problem of demoAgainstPaper(drawn)) warn(`${name}: ${problem}`);
     }
     const values = points.flatMap(p => numbersOf(p as Record<string, unknown>));
     const allZero = values.length > 0 && values.every(v => v === 0);

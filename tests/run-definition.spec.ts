@@ -1311,8 +1311,9 @@ test.describe('DRM, the ported experiment', () => {
     await expect(page.getByText('Figure 1: Recognition Rates by Item Type (DRM Classic Contrast)'))
       .toBeVisible({ timeout: 15_000 });
     await expect(page.getByText('Figure 7: Math Task Performance (Individual)')).toBeVisible();
-    // Every figure drew something rather than an empty frame.
-    await expect(page.locator('.recharts-surface')).toHaveCount(7, { timeout: 15_000 });
+    // Every figure drew something rather than an empty frame. Counted by chart, not by
+    // <svg>: a legend entry for the paper's figures brings a little <svg> icon of its own.
+    await expect(page.locator('.recharts-wrapper')).toHaveCount(7, { timeout: 15_000 });
   });
 });
 
@@ -1415,8 +1416,9 @@ test.describe('Serial reaction time, the ported experiment', () => {
     await expect(page.getByText('Mean RT by Block (correct trials)')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText('Did participants notice a regularity?')).toBeVisible();
     // Six, not seven: the pie draws nothing until it is revealed, which is the point of
-    // hiding a result a class is meant to predict first.
-    await expect(page.locator('.recharts-surface')).toHaveCount(6, { timeout: 15_000 });
+    // hiding a result a class is meant to predict first. Counted by chart: a legend entry for
+    // the paper's figures brings an <svg> icon of its own.
+    await expect(page.locator('.recharts-wrapper')).toHaveCount(6, { timeout: 15_000 });
 
     // The pie is behind its own Reveal, like every other chart. Found by its card rather
     // than by text position: several nested divs contain the heading, and only the card
@@ -1566,7 +1568,7 @@ test.describe('Visual search, the ported experiment', () => {
 
     await expect(page.getByText('Search time by set size, target present vs absent'))
       .toBeVisible({ timeout: 15_000 });
-    await expect(page.locator('.recharts-surface')).toHaveCount(6, { timeout: 15_000 });
+    await expect(page.locator('.recharts-wrapper')).toHaveCount(6, { timeout: 15_000 });
   });
 });
 
