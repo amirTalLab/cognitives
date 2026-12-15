@@ -214,6 +214,10 @@ export function specFromDefinition(def: ExperimentDefinition): Spec {
       const pairs = Object.entries(c.original!.values).map(([group, n]) => `${group}: ${n}`).join(', ');
       return `${c.title} — ${pairs} (${c.original!.source})`;
     });
+  // A stat card's single number too ("original": { source, value }), or a rebuild drops it.
+  for (const s of def.dashboard.stats ?? []) {
+    if (s.original) reported.push(`${s.label} — ${s.original.value}${s.unit ?? ''} (${s.original.source})`);
+  }
   if (reported.length) set('originalResults', reported.join('\n'));
 
   return {

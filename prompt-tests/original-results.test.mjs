@@ -181,3 +181,12 @@ test('a stat card can carry the paper\'s one number; a malformed one is an error
   // The paper's number never leaks into the class's.
   assert.equal(statValue({ label: 'x', measure: 'accuracy', original: { source: 'P (2000)', value: 99 } }, []), null);
 });
+
+test('reloading a published experiment keeps the paper\'s numbers, the cards\' included', async () => {
+  const { specFromDefinition } = await import('../lib/create-project/types.ts');
+  const { LOGICS_PORT } = await import('../lib/experiment-runtime/ports.ts');
+  const field = specFromDefinition(LOGICS_PORT).fields.find(f => f.key === 'originalResults').value;
+  assert.match(field, /Griggs & Cox \(1982\)/);           // a chart's figures
+  assert.match(field, /Reflection test correct — 41%/);   // a card's single number
+  assert.match(field, /Frederick \(2005\)/);
+});
