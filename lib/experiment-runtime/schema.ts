@@ -1227,6 +1227,12 @@ export interface MockSpec {
      * number, a set size — may be written as the number it is rather than quoted.
      */
     level: string | number | boolean;
+    /**
+     * Further conditions, all of which must hold too: { "q.code": "Q-FRAME-2" } with
+     * factor "group.label" is the effect of the wording on that one question only;
+     * { "stage": "local" } with factor "fig.consistency" is interference in one block only.
+     */
+    where?: Record<string, string | number | boolean>;
     rtDeltaMs?: number;
     /** Added to baseAccuracy, as a proportion: 0.1 means ten points higher. */
     accuracyDelta?: number;

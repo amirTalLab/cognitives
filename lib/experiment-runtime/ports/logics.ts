@@ -308,6 +308,24 @@ export const LOGICS_PORT: ExperimentDefinition = {
 
   thanks: { showResults: false },
 
+  // The demo had no settings, so every question came out about 85% right — the abstract card
+  // task included, the one problem famous for almost nobody getting it. These rates follow
+  // the papers: the abstract card task about 10%, the story version about 75%, and the
+  // reflection test's intuitive wrong answer given often.
+  mock: {
+    participants: 15, baseRtMs: 9000, baseAccuracy: 0.6,
+    effects: [
+      { factor: 'q.code', level: 'Q-WASON-A', chooses: { 'E,7': 0.08, 'E,4': 0.45, E: 0.3 } },
+      { factor: 'q.code', level: 'Q-WASON-B', chooses: { 'beer,16yo': 0.73 } },
+      { factor: 'q.code', level: 'Q-CRT-1', chooses: { 10: 0.5, 5: 0.4 } },
+      { factor: 'q.code', level: 'Q-CRT-2', chooses: { 100: 0.35, 5: 0.45 } },
+      { factor: 'q.code', level: 'Q-CRT-3', chooses: { 24: 0.3, 47: 0.5 } },
+      // The disease problem by wording — on that one question only.
+      { factor: 'group.label', level: 'A', where: { 'q.code': 'Q-FRAME-2' }, chooses: { certain: 0.72 } },
+      { factor: 'group.label', level: 'B', where: { 'q.code': 'Q-FRAME-2' }, chooses: { certain: 0.25 } },
+    ],
+  },
+
   dashboard: {
     stats: [
       { label: 'Reflection test correct', measure: 'accuracy', filter: { 'q.set': 'reflection' }, unit: '%',
@@ -347,6 +365,9 @@ export const LOGICS_PORT: ExperimentDefinition = {
           { value: 'Q-WASON-A', label: 'Cards (abstract)' },
           { value: 'Q-WASON-B', label: 'Bar inspector (social)' },
         ],
+        // Experiment 3, stated in the text: 73% chose correctly on the drinking-age problem,
+        // no one on the abstract one.
+        original: { source: 'Griggs & Cox (1982), Exp. 3', values: { 'Q-WASON-A': 0, 'Q-WASON-B': 73 } },
         yLabel: 'Correct (%)',
       },
       {

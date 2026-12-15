@@ -12,7 +12,7 @@
 // lecturer decides — but they now see it before the class does.
 
 import type { ChartSpec, ExperimentDefinition } from './schema';
-import { aggregate, aggregateXY, generateMockRows, statValue } from './aggregate';
+import { aggregate, aggregateXY, effectApplies, generateMockRows, statValue } from './aggregate';
 import { buildTrials, lookup, planStages, seededRandom } from './trials';
 
 export interface DemoIssue {
@@ -125,7 +125,10 @@ export function demoCheck(def: ExperimentDefinition): DemoIssue[] {
   if (effects.length) {
     const applied = new Set<number>();
     try {
-      for (const block of planStages(def, seededRandom(11))) {
+      // Several participants, not one: a between-subjects condition (the wording a person is
+      // assigned) appears in only some of them, and one plan called its effect "never applies".
+      const blocks = [11, 12, 13, 14, 15, 16].flatMap(seed => planStages(def, seededRandom(seed)));
+      for (const block of blocks) {
         const trials = buildTrials(block.design, { rng: seededRandom(13), context: block.context });
         for (const trial of trials) {
           const scopes: Record<string, unknown>[] = [{ ...trial.values, stage: block.stage, repetition: block.repetition }];
@@ -139,7 +142,7 @@ export function demoCheck(def: ExperimentDefinition): DemoIssue[] {
             if (Array.isArray(items)) for (const item of items) if (item && typeof item === 'object') scopes.push(item as Record<string, unknown>);
           }
           effects.forEach((e, i) => {
-            if (!applied.has(i) && scopes.some(sc => String(lookup(e.factor, sc)) === String(e.level))) applied.add(i);
+            if (!applied.has(i) && scopes.some(sc => effectApplies(e, sc))) applied.add(i);
           });
         }
       }

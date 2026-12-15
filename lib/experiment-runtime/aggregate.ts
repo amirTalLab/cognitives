@@ -101,7 +101,7 @@ export function generateMockRows(def: ExperimentDefinition): ResultRow[] {
           acc = chance + (0.98 - chance) / (1 + Math.exp(-ease * 1.1)) + ability;
         }
         for (const effect of spec.effects ?? []) {
-          if (String(valueAt(values, effect.factor)) !== String(effect.level)) continue;
+          if (!effectApplies(effect, values)) continue;
           acc += effect.accuracyDelta ?? 0;
         }
         return Math.min(0.99, Math.max(0.02, acc));
@@ -197,7 +197,7 @@ export function generateMockRows(def: ExperimentDefinition): ResultRow[] {
         let rt = spec.baseRtMs;
         for (const effect of spec.effects ?? []) {
           // Read as a path, so an effect can name a pool field such as "trialType.validity".
-          if (String(valueAt(scope, effect.factor)) !== String(effect.level)) continue;
+          if (!effectApplies(effect, scope)) continue;
           rt += (effect.rtDeltaMs ?? 0) + (effect.rtPerTrialMs ?? 0) * trial.index;
         }
 
@@ -354,7 +354,7 @@ export function chosenAnswer(
 ): string | undefined {
   const rates: Record<string, number> = {};
   for (const effect of effects ?? []) {
-    if (!effect.chooses || String(valueAt(scope, effect.factor)) !== String(effect.level)) continue;
+    if (!effect.chooses || !effectApplies(effect, scope)) continue;
     for (const [answer, rate] of Object.entries(effect.chooses)) {
       if (Number.isFinite(rate) && rate > 0) rates[answer] = rate;
     }
@@ -405,12 +405,25 @@ function mockPlace(
     const sd = Number(resolve(given?.sd as Bound<number> | undefined, scope));
     let delta = 0;
     for (const effect of spec.effects ?? []) {
-      if (String(valueAt(scope, effect.factor)) === String(effect.level)) delta += effect.deltas?.[field] ?? 0;
+      if (effectApplies(effect, scope)) delta += effect.deltas?.[field] ?? 0;
     }
     return (Number.isFinite(mean) ? mean : 0) + delta + gauss(rng) * (Number.isFinite(sd) ? sd : within * 0.7);
   };
   const clamp = (n: number) => Math.min(1, Math.max(0, n));
   return `${clamp(target[0] + axis('location_dx')).toFixed(3)},${clamp(target[1] + axis('location_dy')).toFixed(3)}`;
+}
+
+/**
+ * Whether a demo effect applies here: its factor has its level, and every condition in its
+ * `where` holds too — an effect of the WORDING on ONE question (the disease problem's frame),
+ * or of consistency only in the LOCAL block (Navon), names both.
+ */
+export function effectApplies(
+  effect: { factor: string; level: string | number | boolean; where?: Record<string, string | number | boolean> },
+  scope: Record<string, unknown>,
+): boolean {
+  if (String(valueAt(scope, effect.factor)) !== String(effect.level)) return false;
+  return Object.entries(effect.where ?? {}).every(([k, v]) => String(valueAt(scope, k)) === String(v));
 }
 
 function gauss(rng: () => number): number {
@@ -439,7 +452,7 @@ function mockNumbers(o: {
     if (o.has(field)) continue;
     let delta = 0;
     for (const effect of o.spec.effects ?? []) {
-      if (String(valueAt(o.values, effect.factor)) !== String(effect.level)) continue;
+      if (!effectApplies(effect, o.values)) continue;
       delta += effect.deltas?.[field] ?? 0;
     }
     const given = o.spec.numbers?.[field];
@@ -495,7 +508,7 @@ function numericAnswer(
   const max = Number.isFinite(hi) && hi > min ? hi : hasRange ? min + 100 : Infinity;
   let delta = 0;
   for (const effect of spec.effects ?? []) {
-    if (String(valueAt(values, effect.factor)) !== String(effect.level)) continue;
+    if (!effectApplies(effect, values)) continue;
     delta += effect.deltas?.response ?? 0;
   }
   const truth = Number(answered);

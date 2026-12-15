@@ -149,3 +149,17 @@ test('a small card value keeps two significant figures instead of rounding to 0'
   assert.equal(formatStat({ label: 'e', measure: 'meanRt', signed: true, unit: 'ms' }, 57.4), '+57ms');
   assert.equal(formatStat({ label: 'z', measure: 'mean', of: 'x' }, 0), '0');
 });
+
+test('a demo effect can require more than one condition ("where")', async () => {
+  const { effectApplies } = await import('../lib/experiment-runtime/aggregate.ts');
+  const e = { factor: 'group.label', level: 'A', where: { 'q.code': 'Q-FRAME-2' } };
+  assert.equal(effectApplies(e, { group: { label: 'A' }, q: { code: 'Q-FRAME-2' } }), true);
+  assert.equal(effectApplies(e, { group: { label: 'A' }, q: { code: 'Q-FRAME-1' } }), false);
+  assert.equal(effectApplies(e, { group: { label: 'B' }, q: { code: 'Q-FRAME-2' } }), false);
+  assert.equal(effectApplies({ factor: 'x', level: 1 }, { x: 1 }), true);
+  // In the reasoning battery, the frame moves only the disease problem.
+  const { LOGICS_PORT } = await import('../lib/experiment-runtime/ports.ts');
+  const rows = generateMockRows({ ...LOGICS_PORT, mock: { ...LOGICS_PORT.mock, participants: 40 } });
+  const share = g => { const r = rows.filter(x => x.q_code === 'Q-FRAME-2' && x.group_label === g); return r.filter(x => x.response === 'certain').length / r.length; };
+  assert.ok(share('A') - share('B') > 0.3, `A ${share('A')} B ${share('B')}`);
+});
