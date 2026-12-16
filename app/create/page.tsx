@@ -233,7 +233,12 @@ export default function CreateProjectPage() {
   // Experiments already live at /run. Editing one is the same Refine screen a new
   // experiment ends on, so an experiment is never finished — it can be changed next term.
   const [published, setPublished] = useState<EditableExperiment[]>([]);
-  const [openingPublished, setOpeningPublished] = useState<string | null>(null);
+  const [, setOpeningPublished] = useState<string | null>(null);
+  const [publishedLoaded, setPublishedLoaded] = useState(false);
+  // An experiment asked for by the homepage's edit pencil (/create?edit=<slug>), read once
+  // when the page opens, and the one waiting for a yes when a draft would be replaced.
+  const editRequest = useRef<string | null>(null);
+  const [pendingEdit, setPendingEdit] = useState<EditableExperiment | null>(null);
   // The live experiment opened for editing, if this is one. A new experiment must not be
   // published over a live one: its slug comes from the model, and "stroop" would silently
   // replace the Stroop students already use. Only the experiment being edited may be.
@@ -285,7 +290,8 @@ export default function CreateProjectPage() {
   // it is fetched as soon as the page opens rather than behind a button.
   useEffect(() => {
     if (!authed) return;
-    listEditable().then(setPublished).catch(() => setPublished([]));
+    listEditable().then(setPublished).catch(() => setPublished([]))
+      .finally(() => setPublishedLoaded(true));
   }, [authed]);
 
   /**
@@ -329,6 +335,35 @@ export default function CreateProjectPage() {
       setOpeningPublished(null);
     }
   });
+
+  // The homepage's edit pencil links here with ?edit=<slug>. Read once, as the page opens.
+  useEffect(() => {
+    try { editRequest.current = new URLSearchParams(window.location.search).get('edit'); } catch { /* no URL */ }
+  }, []);
+
+  // Once signed in and the list of editable experiments has come, open the one asked for.
+  // Never over unfinished work: a draft (possibly a paid build, or unpublished changes to
+  // this very experiment) is kept unless the lecturer says to replace it.
+  useEffect(() => {
+    if (!authed || !publishedLoaded || !editRequest.current) return;
+    const slug = editRequest.current;
+    editRequest.current = null;
+    // Out of the address, so reloading the page restores the draft rather than reopening the
+    // live copy over the changes made since.
+    try { window.history.replaceState(null, '', '/create'); } catch { /* fine */ }
+    const summary = published.find(p => p.slug === slug);
+    if (!summary) {
+      setError(`"${slug}" cannot be edited here — it is not an experiment that runs on /run.`);
+      return;
+    }
+    const draft = readDraft();
+    if (draft && worthSaving(draft)) {
+      setPendingEdit(summary);
+      return;
+    }
+    void openPublished(summary);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authed, publishedLoaded]);
 
   useEffect(() => {
     if (!authed) return;
@@ -1244,7 +1279,33 @@ A compressed copy under 3.2MB works without it.`);
 
         {/* Unfinished work from a previous visit. Shown only while nothing is in progress,
             so it can never appear over work that would be lost by taking it. */}
-        {restorable && !worthSaving(draftState) && (
+        {/* Asked to edit a live experiment while unfinished work is saved: say what would be
+            replaced, and let the lecturer choose. Nothing happens until they do. */}
+        {pendingEdit && (
+          <div className="mb-6 p-4 rounded-2xl border border-amber-400/40 bg-amber-400/10" data-testid="edit-over-draft">
+            <div className="flex items-start gap-3 flex-wrap">
+              <History className="w-5 h-5 text-amber-400 flex-shrink-0 mt-0.5" />
+              <div className="flex-1 min-w-64">
+                <p className="text-sm font-semibold text-amber-300">Open &ldquo;{pendingEdit.title}&rdquo; for editing?</p>
+                <p className="text-sm text-gray-300 mt-0.5">
+                  There is unfinished work saved on this computer{restorable ? `: ${describeDraft(restorable)}` : ''}.
+                  Opening the live experiment replaces it.
+                </p>
+              </div>
+              <div className="flex gap-3 flex-wrap ml-auto">
+                <button onClick={() => { setPendingEdit(null); if (restorable) restoreDraft(restorable); }} className={BTN}>
+                  Keep my unfinished work
+                </button>
+                <button onClick={() => { const exp = pendingEdit; setPendingEdit(null); void openPublished(exp); }}
+                  disabled={!!busy} className={BTN_PRIMARY}>
+                  Open {pendingEdit.title}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {restorable && !pendingEdit && !worthSaving(draftState) && (
           <div className="mb-6 p-4 rounded-2xl border border-emerald-400/40 bg-emerald-400/10">
             <div className="flex items-start gap-3 flex-wrap">
               <History className="w-5 h-5 text-emerald-400 flex-shrink-0 mt-0.5" />
@@ -1321,43 +1382,8 @@ A compressed copy under 3.2MB works without it.`);
               </button>
             </div>
 
-            {/* Editing something already live. Above the terminal note because it is the
-                cheaper answer to "I want to change an experiment": nothing is generated,
-                nothing is paid for, and the change goes out as a new version. */}
-            {published.length > 0 && (
-              <div className="mt-6 pt-5 border-t border-gray-800">
-                <h3 className="font-semibold text-gray-200 mb-1">Or edit one that is already live</h3>
-                <p className="text-xs text-gray-500 mb-4">
-                  Every experiment on the homepage that runs on /run, whether it was generated here
-                  or ported from a hand-built page. Opens it on the Refine screen — free, no stage is
-                  run again. Publishing afterwards makes a new version, and the old one can always
-                  be restored.
-                </p>
-                <div className="flex flex-col gap-2">
-                  {published.map(exp => (
-                    <div key={exp.slug}
-                      className="flex items-center gap-3 flex-wrap px-4 py-3 rounded-xl border border-gray-800 bg-gray-950/40">
-                      <div className="min-w-48 flex-1">
-                        <p className="text-sm text-gray-200">{exp.title}</p>
-                        <p className="text-xs text-gray-600 mt-0.5">
-                          /run/{exp.slug}
-                          {/* Which copy a change would start from, and what publishing does to
-                              it — editing a built-in writes the first row, and from then on
-                              that row is what students get. */}
-                          {exp.builtIn
-                            ? ' · built in · editing publishes version 1'
-                            : exp.revision ? ` · version ${exp.revision}` : ''}
-                          {exp.category ? ` · ${exp.category}` : ''}
-                        </p>
-                      </div>
-                      <button onClick={() => openPublished(exp)} disabled={!!busy} className={BTN}>
-                        {openingPublished === exp.slug ? 'Opening…' : 'Edit'}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+            {/* Editing something already live is opened from its card on the homepage (the
+                pencil beside the dashboard and QR icons), which links to /create?edit=<slug>. */}
 
             {/* The same pipeline, run from a terminal on the Claude subscription instead
                 of the metered API. Surfaced here because this page is where someone

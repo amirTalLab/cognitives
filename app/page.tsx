@@ -3,7 +3,7 @@
 import { useEffect, useState, FormEvent } from 'react';
 import { motion } from 'framer-motion';
 import { useRouter } from 'next/navigation';
-import { FlaskConical, Lock, LockOpen, FilePlus2, ArrowRight, QrCode, BarChart2 } from 'lucide-react';
+import { FlaskConical, Lock, LockOpen, FilePlus2, ArrowRight, QrCode, BarChart2, Pencil } from 'lucide-react';
 import { getSupabase } from '@/lib/supabase';
 import { verifyPassword } from '@/lib/auth';
 import { PASSWORD_KEY, setExperimentLock, storedPassword } from '@/lib/protected-writes';
@@ -193,6 +193,21 @@ export default function HomePage() {
                       >
                         <QrCode className="w-3 h-3 text-gray-600 hover:text-purple-400" />
                       </button>
+
+                      {/* Edit — the third lecturer tool. Opens this experiment on the create
+                          page's editing screen (free: nothing is generated); publishing from
+                          there makes a new version. Only for experiments that run on /run, which
+                          are the ones the create page can edit. */}
+                      {exp.href?.startsWith('/run/') && (
+                        <button
+                          onClick={() => router.push(`/create?edit=${encodeURIComponent(exp.href!.slice('/run/'.length))}`)}
+                          title={`Edit — ${exp.title}`}
+                          aria-label={`Edit ${exp.title}`}
+                          className="absolute top-1.5 left-[50px] p-1 rounded hover:bg-gray-700/60 transition-colors"
+                        >
+                          <Pencil className="w-3 h-3 text-gray-600 hover:text-purple-400" />
+                        </button>
+                      )}
 
                       {/* Lock toggle — top-right corner */}
                       <button

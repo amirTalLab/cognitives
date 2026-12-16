@@ -431,33 +431,79 @@ test('a published experiment opens for editing on Refine, with no API call', asy
     sessionStorage.setItem('ss_create_key', 'placeholder');
   });
 
-  await page.goto('/create');
-  await expect(page.getByRole('heading', { name: 'Or edit one that is already live' })).toBeVisible();
-  // A published row wins over the built-in of the same slug, and says which version it is.
-  await expect(page.getByText(`/run/${EDITED.slug} · version 4 · MEMORY`)).toBeVisible();
+  // Opened the way the homepage's edit pencil opens it. The old list on the upload screen
+  // is gone; the card is where an experiment is chosen.
+  await page.goto(`/create?edit=${EDITED.slug}`);
+  await expect(page.getByRole('heading', { name: 'Or edit one that is already live' })).toHaveCount(0);
 
-  // The ported experiments are listed too, and they are the ones a class actually runs.
-  // Before this, the list read published rows alone and none of them could be opened.
-  await expect(page.getByText('/run/visualSearch · built in · editing publishes version 1')).toBeVisible();
-  await expect(page.getByText('/run/srt · built in · editing publishes version 1')).toBeVisible();
-
-  // But nothing the homepage does not link, however live its row is.
-  await expect(page.getByText('/run/kanizsaWordPrime')).toBeHidden();
-  await expect(page.getByText('Kanizsa word priming')).toBeHidden();
-
-  // Scoped to its own row: there is an Edit button per experiment now. Found by the card
-  // class rather than by text depth — several nested divs contain the slug, and only the
-  // card carries the button.
-  const row = page.locator('div.rounded-xl').filter({ hasText: `/run/${EDITED.slug} ·` });
-  await row.getByRole('button', { name: 'Edit' }).click();
-
-  // The Refine screen, holding the live experiment — and saying what publishing again does.
-  await expect(page.getByRole('heading', { name: 'Refine' })).toBeVisible();
+  // The Refine screen, holding the live experiment — the published row wins over the
+  // built-in of the same slug — and saying what publishing again does.
+  await expect(page.getByRole('heading', { name: 'Refine' })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText(/version 4\. Publishing again makes version 5/)).toBeVisible();
   await expect(page.getByLabel('English instructions')).toHaveValue(DEFINITION.instructions.en);
   await expect(page.getByRole('heading', { name: 'Preview' })).toBeVisible();
+  // Out of the address, so a reload restores the work rather than reopening the live copy.
+  expect(new URL(page.url()).search).toBe('');
 
   expect(apiCalls, 'opening a published experiment must not call a metered route').toEqual([]);
+});
+
+// Only what the homepage links can be edited: a live row nobody reaches is an abandoned draft,
+// and opening it invites refining an experiment no student will ever run.
+test('an experiment the homepage does not link cannot be opened for editing', async ({ page }) => {
+  await serverNotInMock(page);
+  await page.route('**/rest/v1/**', route =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+  await page.route('**/rest/v1/experiment_definitions*', route => {
+    const url = route.request().url();
+    const body = url.includes('slug=eq.')
+      ? JSON.stringify({ definition: { ...DEFINITION, slug: 'kanizsaWordPrime' }, revision: 1 })
+      : JSON.stringify([{ slug: 'kanizsaWordPrime', title: 'Kanizsa word priming', category: 'PERCEPTION',
+          updated_at: new Date().toISOString(), revision: 1 }]);
+    return route.fulfill({ status: 200, contentType: 'application/json', body });
+  });
+  await page.addInitScript(() => {
+    sessionStorage.setItem('ss_home_authed', '1');
+    sessionStorage.setItem('ss_create_key', 'placeholder');
+  });
+  await page.goto('/create?edit=kanizsaWordPrime');
+  await expect(page.getByText(/"kanizsaWordPrime" cannot be edited here/)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('heading', { name: 'Refine' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Upload a paper' })).toBeVisible();
+});
+
+// Opening a live experiment must never quietly replace unfinished work — a paid build, or
+// unpublished changes. The lecturer chooses, and either choice does what it says.
+test('opening from the homepage over unfinished work asks first, and both answers work', async ({ page }) => {
+  await serverNotInMock(page);
+  await page.route('**/rest/v1/**', route =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+  await page.addInitScript(([seed, key]) => {
+    sessionStorage.setItem('ss_home_authed', '1');
+    sessionStorage.setItem('ss_create_key', 'placeholder');
+    if (sessionStorage.getItem('__draft_seeded')) return;
+    sessionStorage.setItem('__draft_seeded', '1');
+    localStorage.setItem(key as string, seed as string);
+  }, [draft(), DRAFT_KEY] as const);
+
+  // "Keep my unfinished work": the draft comes back, the live experiment is not opened.
+  await page.goto('/create?edit=drm');
+  const ask = page.getByTestId('edit-over-draft');
+  await expect(ask).toBeVisible({ timeout: 15_000 });
+  await expect(ask).toContainText('Opening the live experiment replaces it');
+  const before = await page.evaluate(k => localStorage.getItem(k as string), DRAFT_KEY);
+  await ask.getByRole('button', { name: 'Keep my unfinished work' }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(page.getByLabel('English instructions')).toHaveValue(DEFINITION.instructions.en);
+  expect(JSON.parse(await page.evaluate(k => localStorage.getItem(k as string), DRAFT_KEY) ?? '{}').definition.slug)
+    .toBe(JSON.parse(before ?? '{}').definition.slug);
+
+  // Asked again, "Open": the live experiment replaces it, on Refine.
+  await page.goto('/create?edit=drm');
+  await expect(ask).toBeVisible({ timeout: 15_000 });
+  await ask.getByRole('button', { name: /^Open / }).click();
+  await expect(page.getByRole('heading', { name: 'Refine' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByLabel('Experiment title in English')).toHaveValue(/DRM|Memory/);
 });
 
 // ── Publishing goes through the password check ──────────────────────────────
@@ -572,15 +618,8 @@ test('a ported experiment can be opened for editing before it has ever been publ
     sessionStorage.setItem('ss_create_key', 'placeholder');
   });
 
-  await page.goto('/create');
-  await expect(page.getByRole('heading', { name: 'Or edit one that is already live' })).toBeVisible();
-
-  // Listed, and honest about what editing it will do.
-  const row = page.locator('div.rounded-xl').filter({ hasText: '/run/drm · built in' });
-  await expect(row).toBeVisible({ timeout: 10_000 });
-  await expect(row).toContainText('editing publishes version 1');
-
-  await row.getByRole('button', { name: 'Edit' }).click();
+  // Opened from the homepage's edit pencil.
+  await page.goto('/create?edit=drm');
 
   // The Refine screen, holding the built-in definition rather than an error.
   await expect(page.getByRole('heading', { name: 'Refine' })).toBeVisible({ timeout: 15_000 });
@@ -596,4 +635,28 @@ test('a ported experiment can be opened for editing before it has ever been publ
     apiCalls.filter(u => !u.includes('/api/create/status')),
     'opening a built-in experiment must not call a metered route',
   ).toEqual([]);
+});
+
+// The pencil on each homepage card is now the way into editing an experiment.
+test('the edit pencil on a homepage card opens that experiment for editing', async ({ page }) => {
+  const apiCalls: string[] = [];
+  page.on('request', r => { const u = r.url(); if (u.includes('/api/create/') && !u.includes('/status')) apiCalls.push(u); });
+  await serverNotInMock(page);
+  await page.route('**/rest/v1/**', route =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+  await page.addInitScript(() => {
+    sessionStorage.setItem('ss_home_authed', '1');
+    sessionStorage.setItem('ss_create_key', 'placeholder');
+    localStorage.removeItem('cognitives_create_draft');
+  });
+  await page.goto('/');
+  // One pencil per card that runs on /run — every card on the homepage now.
+  const pencil = page.getByRole('button', { name: 'Edit Memory (DRM)' });
+  await expect(pencil).toBeVisible({ timeout: 15_000 });
+  expect(await page.getByRole('button', { name: /^Edit / }).count()).toBeGreaterThanOrEqual(15);
+  await pencil.click();
+  await expect(page).toHaveURL(/\/create/);
+  await expect(page.getByRole('heading', { name: 'Refine' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByLabel('Experiment title in English')).toHaveValue(/DRM|Memory/);
+  expect(apiCalls, 'opening from the homepage must not call a metered route').toEqual([]);
 });
