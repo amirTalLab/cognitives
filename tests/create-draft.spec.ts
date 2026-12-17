@@ -490,7 +490,9 @@ test('opening from the homepage over unfinished work asks first, and both answer
   await page.goto('/create?edit=drm');
   const ask = page.getByTestId('edit-over-draft');
   await expect(ask).toBeVisible({ timeout: 15_000 });
-  await expect(ask).toContainText('Opening the live experiment replaces it');
+  await expect(ask).toContainText('for editing replaces that unfinished work');
+  // Only the question: the upload screen behind it read as "the start of the pipeline".
+  await expect(page.getByRole('heading', { name: 'Upload a paper' })).toHaveCount(0);
   const before = await page.evaluate(k => localStorage.getItem(k as string), DRAFT_KEY);
   await ask.getByRole('button', { name: 'Keep my unfinished work' }).click();
   await expect(ask).toHaveCount(0);

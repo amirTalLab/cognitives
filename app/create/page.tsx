@@ -15,7 +15,7 @@ import { motion } from 'framer-motion';
 import {
   Sparkles, Upload, FileText, Check, AlertTriangle, XCircle, Loader2, Home,
   Send, ArrowLeft, FlaskConical, RefreshCw,
-  Play, Database, Terminal, Image as ImageIcon, History,
+  Play, Database, Terminal, Image as ImageIcon, History, Pencil,
 } from 'lucide-react';
 import { verifyPassword } from '@/lib/auth';
 import { AssetManifest, ExperimentDefinition } from '@/lib/experiment-runtime/schema';
@@ -1282,27 +1282,30 @@ A compressed copy under 3.2MB works without it.`);
         {/* Asked to edit a live experiment while unfinished work is saved: say what would be
             replaced, and let the lecturer choose. Nothing happens until they do. */}
         {pendingEdit && (
-          <div className="mb-6 p-4 rounded-2xl border border-amber-400/40 bg-amber-400/10" data-testid="edit-over-draft">
-            <div className="flex items-start gap-3 flex-wrap">
-              <History className="w-5 h-5 text-amber-400 flex-shrink-0 mt-0.5" />
-              <div className="flex-1 min-w-64">
-                <p className="text-sm font-semibold text-amber-300">Open &ldquo;{pendingEdit.title}&rdquo; for editing?</p>
-                <p className="text-sm text-gray-300 mt-0.5">
-                  There is unfinished work saved on this computer{restorable ? `: ${describeDraft(restorable)}` : ''}.
-                  Opening the live experiment replaces it.
+          <section className="bg-gray-900 border border-amber-400/40 rounded-2xl p-6" data-testid="edit-over-draft">
+            <div className="flex items-start gap-3">
+              <Pencil className="w-5 h-5 text-amber-400 flex-shrink-0 mt-1" />
+              <div className="flex-1 min-w-0">
+                <h2 className="font-semibold text-gray-100 text-lg">Edit &ldquo;{pendingEdit.title}&rdquo;</h2>
+                <p className="text-sm text-gray-300 mt-2">
+                  You also have unfinished work saved on this computer
+                  {restorable ? <> — <span className="text-gray-100">{describeDraft(restorable)}</span></> : null}.
                 </p>
-              </div>
-              <div className="flex gap-3 flex-wrap ml-auto">
-                <button onClick={() => { setPendingEdit(null); if (restorable) restoreDraft(restorable); }} className={BTN}>
-                  Keep my unfinished work
-                </button>
-                <button onClick={() => { const exp = pendingEdit; setPendingEdit(null); void openPublished(exp); }}
-                  disabled={!!busy} className={BTN_PRIMARY}>
-                  Open {pendingEdit.title}
-                </button>
+                <p className="text-sm text-gray-400 mt-1">
+                  Opening {pendingEdit.title} for editing replaces that unfinished work. Neither choice costs anything.
+                </p>
+                <div className="flex gap-3 flex-wrap mt-5">
+                  <button onClick={() => { const exp = pendingEdit; setPendingEdit(null); void openPublished(exp); }}
+                    disabled={!!busy} className={BTN_PRIMARY}>
+                    Open {pendingEdit.title}
+                  </button>
+                  <button onClick={() => { setPendingEdit(null); if (restorable) restoreDraft(restorable); }} className={BTN}>
+                    Keep my unfinished work
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
+          </section>
         )}
 
         {restorable && !pendingEdit && !worthSaving(draftState) && (
@@ -1327,7 +1330,9 @@ A compressed copy under 3.2MB works without it.`);
         )}
 
         {/* ── Stage 1: upload ─────────────────────────────────────────────────── */}
-        {stage === 'upload' && (
+        {/* Not behind the edit question: it read as the start of the pipeline, and the
+            question above it was missed. */}
+        {stage === 'upload' && !pendingEdit && (
           <section className="bg-gray-900 border border-gray-700 rounded-2xl p-6">
             <h2 className="font-semibold text-gray-200 mb-1">Upload a paper</h2>
             <p className="text-sm text-gray-400 mb-5">
