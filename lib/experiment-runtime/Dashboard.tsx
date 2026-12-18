@@ -90,6 +90,11 @@ function ChartView({ chart, def, rows, revealed }: {
     ? series.filter(s => data.some(d => typeof (d as Record<string, unknown>)[originalSeriesKey(s)] === 'number'))
     : [];
   const hasGroupOriginal = showOriginal && data.some(d => typeof (d as Record<string, unknown>)[ORIGINAL_KEY] === 'number');
+  // Taller when the legend or tilted labels need the room: four legend entries (two lines and
+  // the paper's figure for each) wrapped onto three rows on a phone and left the plot itself a
+  // few pixels high. About two entries fit on a row.
+  const legendEntries = (series.length || 1) + (hasGroupOriginal ? 1 : 0) + pairedLines.length;
+  const chartHeight = 300 + Math.max(0, Math.ceil(legendEntries / 2) - 1) * 26 + (tilted ? 30 : 0);
 
   // Named rather than silent: a truncated chart that does not say so is a misread waiting
   // to happen, and the fix is usually to group by a condition instead of a per-item field.
@@ -179,7 +184,7 @@ function ChartView({ chart, def, rows, revealed }: {
     return (
       <>
       {note}
-      <ResponsiveContainer width="100%" height={300}>
+      <ResponsiveContainer width="100%" height={chartHeight}>
         {/* Room on the right, or the last label is cut: "80" for 800, "1(" for 10. */}
         <LineChart data={data} margin={{ top: 5, right: 22, bottom: 5, left: 0 }}>
           {axes}
@@ -261,7 +266,7 @@ function ChartView({ chart, def, rows, revealed }: {
   return (
     <>
     {note}
-    <ResponsiveContainer width="100%" height={300}>
+    <ResponsiveContainer width="100%" height={chartHeight}>
       <BarChart data={data}>
         {axes}
         {/* First child, so it draws on the LEFT of each group, and never gated on Reveal:

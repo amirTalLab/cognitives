@@ -163,3 +163,25 @@ test('a demo effect can require more than one condition ("where")', async () => 
   const share = g => { const r = rows.filter(x => x.q_code === 'Q-FRAME-2' && x.group_label === g); return r.filter(x => x.response === 'certain').length / r.length; };
   assert.ok(share('A') - share('B') > 0.3, `A ${share('A')} B ${share('B')}`);
 });
+
+test('a column a LATER block stores (letters right, in an exposure block) is not called missing', () => {
+  const def = rating({
+    stages: [{
+      name: 'letters', factors: [{ name: 'w', levels: ['AB', 'CD'] }], repetitions: 2,
+      trial: {
+        phases: [{ name: 'type', display: { kind: 'text', text: '?' }, awaitsResponse: true }],
+        response: { kind: 'text' },
+        correct: { kind: 'textMatch', factor: 'w', count: 'characters' },
+      },
+      store: ['w'],
+    }],
+    dashboard: { charts: [
+      { kind: 'line', title: 'Liking', groupBy: 'freq', measure: 'mean', of: 'response' },
+      { kind: 'bar', title: 'Letters right', groupBy: 'stage', measure: 'mean', of: 'text_matched', filter: { stage: 'letters' } },
+    ] },
+  });
+  assert.ok(!warnings(def).some(w => /text_matched/.test(w)), warnings(def).join('\n'));
+  // And still said of a design where no block stores it.
+  const none = rating({ dashboard: { charts: [{ kind: 'bar', title: 'Letters right', groupBy: 'freq', measure: 'mean', of: 'text_matched' }] } });
+  assert.ok(warnings(none).some(w => /text_matched/.test(w)));
+});

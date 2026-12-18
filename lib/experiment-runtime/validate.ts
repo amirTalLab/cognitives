@@ -1437,15 +1437,24 @@ export function validate(def: ExperimentDefinition): ValidationIssue[] {
     if (t.kind !== 'choice') err(`Phase "${t.phase}": "track" records the path to a button, so it belongs on a "choice" answer, not "${t.kind}".`);
     else if (typeof (t as { track?: unknown }).track !== 'boolean') err(`Phase "${t.phase}": "track" is true or false.`);
   }
+  // The columns the runtime adds by itself, from EVERY block: a chart is often about a later
+  // one — the letters typed in an exposure block, after a direction test — and reading the
+  // first block only called that chart empty.
+  const blocks = [def, ...(def.stages ?? []).flatMap(s => ('forEach' in s ? s.stages : [s]))]
+    .filter(b => b && b.trial && b.factors);
+  const everyStep = blocks.flatMap(b => {
+    const r = b.trial.response;
+    return Array.isArray(r) ? r : 'sets' in r ? Object.values(r.sets).flatMap(x => (Array.isArray(x) ? x : [x])) : [r];
+  });
+  const everyRule = blocks.flatMap(b => ('sets' in b.trial.correct ? Object.values(b.trial.correct.sets) : [b.trial.correct]));
   const towerFields = [
-    ...(steps.some(s => s.kind === 'towers') ? TOWER_FIELDS : []),
-    ...(steps.some(s => s.kind === 'reading') ? READING_FIELDS : []),
+    ...(everyStep.some(s => s.kind === 'towers') ? TOWER_FIELDS : []),
+    ...(everyStep.some(s => s.kind === 'reading') ? READING_FIELDS : []),
     // A tapped place stores where, and how far from the target (trials.ts, locationParts).
-    ...(steps.some(s => s.kind === 'location') ? LOCATION_FIELDS : []),
-    ...(def.factors.some(f => f.switchAfter) ? ['perseverative', 'categories_completed'] : []),
+    ...(everyStep.some(s => s.kind === 'location') ? LOCATION_FIELDS : []),
+    ...(blocks.some(b => b.factors.some(f => f.switchAfter)) ? ['perseverative', 'categories_completed'] : []),
     // A typed report scored by how many letters were right stores the count (trials.ts).
-    ...(('sets' in def.trial.correct ? Object.values(def.trial.correct.sets) : [def.trial.correct])
-      .some(r => r?.kind === 'textMatch' && !!(r as { count?: unknown }).count) ? ['text_matched', 'text_total'] : []),
+    ...(everyRule.some(r => r?.kind === 'textMatch' && !!(r as { count?: unknown }).count) ? ['text_matched', 'text_total'] : []),
   ];
   const trackFields = tracked.some(t => t.kind === 'choice' && (t as { track?: unknown }).track === true) ? TRACK_FIELDS : [];
   const stored = [...available, ...def.store, ...laterAnswers, ...trackFields, ...towerFields].map(s => s.replace(/\./g, '_'));
