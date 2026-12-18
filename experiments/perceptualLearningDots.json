@@ -5,8 +5,8 @@
   "titleHe": "למידה תפיסתית ללא תפיסה (וואטנבה ועמיתים 2001)",
   "category": "PERCEPTION",
   "instructions": {
-    "en": "Three parts.\n\nPart 1: a cloud of dots moves for half a second. A few of them drift together in one direction; the rest move randomly. Then tap the arrow for the direction you think they drifted. The practice shows the drift clearly; in the real trials it is very weak and often looks like pure noise — that is on purpose. Just give your best guess.\n\nPart 2: a fast stream of letters flashes in the centre. Most are black; two are light grey. Type the two grey letters, in order. Ignore the dots around them.\n\nPart 3: the same as Part 1.",
-    "he": "שלושה חלקים.\n\nחלק 1: ענן נקודות נע לחצי שנייה. כמה מהנקודות נעות יחד בכיוון אחד, והשאר נעות באקראי. אחר כך הקישו על החץ של הכיוון שבו לדעתכם הן נעו. בתרגול התנועה ברורה; בניסוי עצמו היא חלשה מאוד ולרוב נראית כמו רעש בלבד — זה בכוונה. פשוט נחשו.\n\nחלק 2: רצף מהיר של אותיות מהבהב במרכז. רובן שחורות, ושתיים אפורות בהירות. הקלידו את שתי האותיות האפורות, לפי הסדר. התעלמו מהנקודות שמסביב.\n\nחלק 3: כמו חלק 1."
+    "en": "Three parts.\n\nPart 1: a cloud of dots moves for half a second. A few of them drift together in one direction; the rest move randomly. Then tap the arrow for the direction you think they drifted. The practice shows the drift clearly; in the real trials it is very weak and often looks like pure noise — that is on purpose. Just give your best guess.\n\nPart 2: a fast stream of letters flashes in the centre. Most are black; two are white. Type the two white letters, in order. Ignore the dots around them.\n\nPart 3: the same as Part 1.",
+    "he": "שלושה חלקים.\n\nחלק 1: ענן נקודות נע לחצי שנייה. כמה מהנקודות נעות יחד בכיוון אחד, והשאר נעות באקראי. אחר כך הקישו על החץ של הכיוון שבו לדעתכם הן נעו. בתרגול התנועה ברורה; בניסוי עצמו היא חלשה מאוד ולרוב נראית כמו רעש בלבד — זה בכוונה. פשוט נחשו.\n\nחלק 2: רצף מהיר של אותיות מהבהב במרכז. רובן שחורות, ושתיים לבנות. הקלידו את שתי האותיות הלבנות, לפי הסדר. התעלמו מהנקודות שמסביב.\n\nחלק 3: כמו חלק 1."
   },
   "pools": {
     "exposedDirection": [
@@ -252,12 +252,12 @@
     {
       "name": "exposure",
       "title": {
-        "en": "Part 2: the grey letters",
-        "he": "חלק 2: האותיות האפורות"
+        "en": "Part 2: the white letters",
+        "he": "חלק 2: האותיות הלבנות"
       },
       "instructions": {
-        "en": "Watch the centre. Type the two light-grey letters in the order they appeared. Ignore the moving dots.",
-        "he": "הסתכלו במרכז. הקלידו את שתי האותיות האפורות הבהירות לפי הסדר שבו הופיעו. התעלמו מהנקודות הנעות."
+        "en": "Watch the centre. Most letters are black; type the two WHITE letters in the order they appeared. Ignore the moving dots.",
+        "he": "הסתכלו במרכז. רוב האותיות שחורות; הקלידו את שתי האותיות הלבנות לפי הסדר שבו הופיעו. התעלמו מהנקודות הנעות."
       },
       "pools": {
         "streams": [
@@ -277,7 +277,7 @@
               },
               {
                 "l": "T",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "B",
@@ -289,7 +289,7 @@
               },
               {
                 "l": "C",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "J",
@@ -322,7 +322,7 @@
               },
               {
                 "l": "Y",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "J",
@@ -334,7 +334,7 @@
               },
               {
                 "l": "F",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "M",
@@ -371,7 +371,7 @@
               },
               {
                 "l": "X",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "U",
@@ -383,7 +383,7 @@
               },
               {
                 "l": "A",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "H",
@@ -408,7 +408,7 @@
               },
               {
                 "l": "S",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "F",
@@ -416,7 +416,7 @@
               },
               {
                 "l": "T",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "Y",
@@ -457,7 +457,7 @@
               },
               {
                 "l": "J",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "F",
@@ -473,7 +473,7 @@
               },
               {
                 "l": "Y",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "R",
@@ -506,7 +506,7 @@
               },
               {
                 "l": "V",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "T",
@@ -514,7 +514,7 @@
               },
               {
                 "l": "P",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "H",
@@ -543,7 +543,7 @@
               },
               {
                 "l": "J",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "B",
@@ -559,7 +559,7 @@
               },
               {
                 "l": "N",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "X",
@@ -588,7 +588,7 @@
               },
               {
                 "l": "X",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "D",
@@ -604,7 +604,7 @@
               },
               {
                 "l": "R",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "H",
@@ -641,7 +641,7 @@
               },
               {
                 "l": "K",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "A",
@@ -657,7 +657,7 @@
               },
               {
                 "l": "T",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "J",
@@ -682,7 +682,7 @@
               },
               {
                 "l": "Z",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "E",
@@ -694,7 +694,7 @@
               },
               {
                 "l": "K",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "P",
@@ -731,7 +731,7 @@
               },
               {
                 "l": "V",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "N",
@@ -747,7 +747,7 @@
               },
               {
                 "l": "H",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "A",
@@ -768,7 +768,7 @@
               },
               {
                 "l": "E",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "Y",
@@ -780,7 +780,7 @@
               },
               {
                 "l": "M",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "N",
@@ -817,7 +817,7 @@
               },
               {
                 "l": "Y",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "X",
@@ -833,7 +833,7 @@
               },
               {
                 "l": "N",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "Z",
@@ -862,7 +862,7 @@
               },
               {
                 "l": "C",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "E",
@@ -870,7 +870,7 @@
               },
               {
                 "l": "R",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "G",
@@ -907,7 +907,7 @@
               },
               {
                 "l": "J",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "F",
@@ -919,7 +919,7 @@
               },
               {
                 "l": "D",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "Y",
@@ -956,7 +956,7 @@
               },
               {
                 "l": "E",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "P",
@@ -964,7 +964,7 @@
               },
               {
                 "l": "Y",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "K",
@@ -993,7 +993,7 @@
               },
               {
                 "l": "V",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "X",
@@ -1001,7 +1001,7 @@
               },
               {
                 "l": "M",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "C",
@@ -1038,7 +1038,7 @@
               },
               {
                 "l": "J",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "R",
@@ -1046,7 +1046,7 @@
               },
               {
                 "l": "X",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "U",
@@ -1087,7 +1087,7 @@
               },
               {
                 "l": "S",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "H",
@@ -1095,7 +1095,7 @@
               },
               {
                 "l": "M",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "P",
@@ -1128,7 +1128,7 @@
               },
               {
                 "l": "P",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "Y",
@@ -1140,7 +1140,7 @@
               },
               {
                 "l": "V",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "K",
@@ -1177,7 +1177,7 @@
               },
               {
                 "l": "A",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "F",
@@ -1193,7 +1193,7 @@
               },
               {
                 "l": "Z",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "T",
@@ -1218,7 +1218,7 @@
               },
               {
                 "l": "C",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "G",
@@ -1234,7 +1234,7 @@
               },
               {
                 "l": "U",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "P",
@@ -1263,7 +1263,7 @@
               },
               {
                 "l": "D",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "F",
@@ -1275,7 +1275,7 @@
               },
               {
                 "l": "X",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "P",
@@ -1316,7 +1316,7 @@
               },
               {
                 "l": "U",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "J",
@@ -1332,7 +1332,7 @@
               },
               {
                 "l": "Z",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "Y",
@@ -1361,7 +1361,7 @@
               },
               {
                 "l": "S",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "P",
@@ -1369,7 +1369,7 @@
               },
               {
                 "l": "V",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "L",
@@ -1402,7 +1402,7 @@
               },
               {
                 "l": "H",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "S",
@@ -1414,7 +1414,7 @@
               },
               {
                 "l": "D",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "B",
@@ -1451,7 +1451,7 @@
               },
               {
                 "l": "T",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "C",
@@ -1463,7 +1463,7 @@
               },
               {
                 "l": "S",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "D",
@@ -1492,7 +1492,7 @@
               },
               {
                 "l": "H",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "T",
@@ -1504,7 +1504,7 @@
               },
               {
                 "l": "E",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "S",
@@ -1533,7 +1533,7 @@
               },
               {
                 "l": "F",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "B",
@@ -1541,7 +1541,7 @@
               },
               {
                 "l": "U",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "L",
@@ -1578,7 +1578,7 @@
               },
               {
                 "l": "T",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "H",
@@ -1586,7 +1586,7 @@
               },
               {
                 "l": "G",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "F",
@@ -1631,7 +1631,7 @@
               },
               {
                 "l": "V",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "G",
@@ -1647,7 +1647,7 @@
               },
               {
                 "l": "L",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "C",
@@ -1668,7 +1668,7 @@
               },
               {
                 "l": "J",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "D",
@@ -1676,7 +1676,7 @@
               },
               {
                 "l": "M",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "R",
@@ -1713,7 +1713,7 @@
               },
               {
                 "l": "Z",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "F",
@@ -1725,7 +1725,7 @@
               },
               {
                 "l": "R",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "G",
@@ -1766,7 +1766,7 @@
               },
               {
                 "l": "N",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "X",
@@ -1774,7 +1774,7 @@
               },
               {
                 "l": "V",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "P",
@@ -1803,7 +1803,7 @@
               },
               {
                 "l": "F",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "V",
@@ -1815,7 +1815,7 @@
               },
               {
                 "l": "Z",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "X",
@@ -1848,7 +1848,7 @@
               },
               {
                 "l": "G",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "X",
@@ -1864,7 +1864,7 @@
               },
               {
                 "l": "D",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "T",
@@ -1897,7 +1897,7 @@
               },
               {
                 "l": "U",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "C",
@@ -1913,7 +1913,7 @@
               },
               {
                 "l": "A",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "G",
@@ -1938,7 +1938,7 @@
               },
               {
                 "l": "P",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "U",
@@ -1946,7 +1946,7 @@
               },
               {
                 "l": "C",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "F",
@@ -1991,7 +1991,7 @@
               },
               {
                 "l": "C",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "Z",
@@ -2007,7 +2007,7 @@
               },
               {
                 "l": "L",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "U",
@@ -2028,7 +2028,7 @@
               },
               {
                 "l": "A",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "L",
@@ -2044,7 +2044,7 @@
               },
               {
                 "l": "H",
-                "c": "#e5e7eb"
+                "c": "#ffffff"
               },
               {
                 "l": "F",
@@ -2101,7 +2101,7 @@
                   "kind": "shape",
                   "shape": "circle",
                   "size": 70,
-                  "color": "#64748b"
+                  "color": "#9ca3af"
                 },
                 {
                   "kind": "sequence",
@@ -2124,8 +2124,8 @@
             "name": "answer",
             "display": {
               "kind": "text",
-              "text": "The two grey letters?",
-              "textHe": "שתי האותיות האפורות?",
+              "text": "The two white letters?",
+              "textHe": "שתי האותיות הלבנות?",
               "size": 20,
               "color": "#cbd5e1"
             },
@@ -2363,7 +2363,7 @@
         }
       },
       {
-        "label": "Grey letters both right",
+        "label": "White letters both right",
         "measure": "accuracy",
         "unit": "%",
         "filter": {
@@ -2371,7 +2371,7 @@
         }
       },
       {
-        "label": "Grey letters right, of 2",
+        "label": "White letters right, of 2",
         "measure": "mean",
         "of": "text_matched",
         "filter": {
