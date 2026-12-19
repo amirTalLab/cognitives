@@ -23,12 +23,12 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json() as { pdfBase64?: string; pdfUrl?: string; candidate: Candidate };
     const { candidate } = body;
-    const pdfBase64 = await paperFrom(body, isMockMode(req));
+    const pdfBase64 = await paperFrom(body, isMockMode());
     if (!candidate?.name) {
       return NextResponse.json({ error: 'No experiment was selected.' }, { status: 400 });
     }
 
-    if (isMockMode(req)) {
+    if (isMockMode()) {
       await mockDelay();
       return NextResponse.json({ ...MOCK_SPEC, title: candidate.name || MOCK_SPEC.title });
     }

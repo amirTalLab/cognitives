@@ -167,7 +167,7 @@ export default function HomePage() {
                       key={id}
                       whileHover={{ scale: 1.03 }}
                       whileTap={{ scale: 0.97 }}
-                      className={`relative flex flex-col items-center gap-2 bg-card border rounded-xl px-4 py-4 w-36 transition-all
+                      className={`relative flex flex-col items-center gap-2 bg-card border rounded-xl px-4 pt-8 pb-4 w-36 transition-all
                         ${locked ? 'border-gray-700/60 opacity-60' : 'border-border hover:border-emerald-400/40'}`}
                     >
                       {/* Teacher dashboard — top-left, mirroring the lock on the right.
@@ -180,7 +180,7 @@ export default function HomePage() {
                         title={`Teacher dashboard — ${exp.title}`}
                         className="absolute top-1.5 left-1.5 p-1 rounded hover:bg-gray-700/60 transition-colors"
                       >
-                        <BarChart2 className="w-3 h-3 text-gray-600 hover:text-purple-400" />
+                        <BarChart2 className="w-3.5 h-3.5 text-sky-400 hover:text-sky-300" />
                       </button>
 
                       {/* QR code — next to the dashboard icon, since both are lecturer
@@ -189,9 +189,9 @@ export default function HomePage() {
                       <button
                         onClick={() => setQrFor({ path: exp.href ?? `/${id}`, title: exp.title })}
                         title={`QR code for students — ${exp.title}`}
-                        className="absolute top-1.5 left-7 p-1 rounded hover:bg-gray-700/60 transition-colors"
+                        className="absolute top-1.5 left-[30px] p-1 rounded hover:bg-gray-700/60 transition-colors"
                       >
-                        <QrCode className="w-3 h-3 text-gray-600 hover:text-purple-400" />
+                        <QrCode className="w-3.5 h-3.5 text-emerald-400 hover:text-emerald-300" />
                       </button>
 
                       {/* Edit — the third lecturer tool. Opens this experiment on the create
@@ -203,9 +203,9 @@ export default function HomePage() {
                           onClick={() => router.push(`/create?edit=${encodeURIComponent(exp.href!.slice('/run/'.length))}`)}
                           title={`Edit — ${exp.title}`}
                           aria-label={`Edit ${exp.title}`}
-                          className="absolute top-1.5 left-[50px] p-1 rounded hover:bg-gray-700/60 transition-colors"
+                          className="absolute top-1.5 left-[54px] p-1 rounded hover:bg-gray-700/60 transition-colors"
                         >
-                          <Pencil className="w-3 h-3 text-gray-600 hover:text-purple-400" />
+                          <Pencil className="w-3.5 h-3.5 text-violet-400 hover:text-violet-300" />
                         </button>
                       )}
 
@@ -216,11 +216,11 @@ export default function HomePage() {
                         className="absolute top-1.5 right-1.5 p-1 rounded hover:bg-gray-700/60 transition-colors"
                       >
                         {toggling[id] ? (
-                          <div className="w-3 h-3 border border-gray-500 border-t-transparent rounded-full animate-spin" />
+                          <div className="w-3.5 h-3.5 border border-gray-300 border-t-transparent rounded-full animate-spin" />
                         ) : locked ? (
-                          <Lock className="w-3 h-3 text-amber-400" />
+                          <Lock className="w-3.5 h-3.5 text-amber-400" />
                         ) : (
-                          <LockOpen className="w-3 h-3 text-gray-600" />
+                          <LockOpen className="w-3.5 h-3.5 text-gray-300 hover:text-white" />
                         )}
                       </button>
 

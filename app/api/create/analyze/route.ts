@@ -23,9 +23,9 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json() as { pdfBase64?: string; pdfUrl?: string; filename?: string };
     const { filename } = body;
-    const pdfBase64 = await paperFrom(body, isMockMode(req));
+    const pdfBase64 = await paperFrom(body, isMockMode());
 
-    if (isMockMode(req)) {
+    if (isMockMode()) {
       await mockDelay();
       // Filename is the switch between the two branches worth eyeballing: a paper with
       // usable experiments, and the refusal case. Name a test file "…review.pdf" to see

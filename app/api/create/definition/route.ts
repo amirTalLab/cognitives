@@ -70,7 +70,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'No spec was provided.' }, { status: 400 });
     }
 
-    if (isMockMode(req)) {
+    if (isMockMode()) {
       await mockDelay(1200);
       return NextResponse.json({ definition: MOCK_DEFINITION, issues: [], repairs: 0 });
     }

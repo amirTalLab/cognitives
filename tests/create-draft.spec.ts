@@ -322,19 +322,21 @@ test('publishing sends the edited instructions, not the generated ones', async (
   expect(published).toContain('הוראות שנערכו ביד.');
 });
 
-// ── Live mock toggle (temporary) ──────────────────────────────────────────────
+// ── Mock mode ─────────────────────────────────────────────────────────────────
 //
-// Lets the deployed builder be clicked through for free. Status is faked as "not mock"
-// so these hold whether or not the test server happens to have CREATE_MOCK=1 set.
+// Only CREATE_MOCK=1 on a local development server serves canned fixtures. The live site's
+// toggle was removed (December 2026), so the deployed builder always builds for real.
+// Status is faked, so these hold whether or not the test server has CREATE_MOCK=1 set.
 
-async function serverNotInMock(page: Page) {
+async function serverMock(page: Page, mock: boolean) {
   await page.route('**/api/create/status', route => route.fulfill({
     status: 200, contentType: 'application/json',
-    body: JSON.stringify({ configured: true, canWriteFiles: false, canCreateTables: false, skills: [], mock: false }),
+    body: JSON.stringify({ configured: true, canWriteFiles: false, canCreateTables: false, skills: [], mock }),
   }));
 }
+const serverNotInMock = (page: Page) => serverMock(page, false);
 
-test('the mock header does not get past the password', async ({ request }) => {
+test('the old mock header does not get past the password', async ({ request }) => {
   const res = await request.post('/api/create/analyze', {
     headers: { 'x-cognitives-mock': '1', 'x-cognitives-access': 'not-the-password' },
     data: { pdfBase64: 'JVBERi0=', filename: 'x.pdf' },
@@ -342,39 +344,33 @@ test('the mock header does not get past the password', async ({ request }) => {
   expect(res.status(), 'mock mode must never become a way around the gate').toBe(401);
 });
 
-test('the mock toggle is off by default, and marks builder calls once switched on', async ({ page }) => {
+test('the builder has no mock toggle, and its calls ask for no mock', async ({ page }) => {
   await serverNotInMock(page);
   const sent: (string | undefined)[] = [];
   await page.route('**/api/create/analyze', route => {
     sent.push(route.request().headers()['x-cognitives-mock']);
     return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'stopped' }) });
   });
+  // Even a tab that still holds the old toggle's setting.
+  await page.addInitScript(() => sessionStorage.setItem('ss_create_mock', '1'));
   await openCreate(page);
   await page.locator('input[type=file]').first().setInputFiles({
     name: 'paper.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test'),
   });
-
-  const toggle = page.getByRole('button', { name: /^Mock mode/ });
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('button', { name: /Mock mode/ })).toHaveCount(0);
+  await expect(page.getByText('Mock mode — no API calls, no cost.')).toBeHidden();
   await page.getByRole('button', { name: 'Find experiments' }).click();
   await expect.poll(() => sent.length).toBe(1);
-
-  await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByText('Mock mode — no API calls, no cost.')).toBeVisible();
-  await page.getByRole('button', { name: 'Find experiments' }).click();
-  await expect.poll(() => sent.length).toBe(2);
-
-  expect(sent).toEqual([undefined, '1']);
+  expect(sent).toEqual([undefined]);
 });
 
-test('mock mode never publishes, so a fake experiment cannot reach students', async ({ page }) => {
-  await serverNotInMock(page);
+test('a local mock server never publishes, so a fake experiment cannot reach students', async ({ page }) => {
+  await serverMock(page, true);
   let published = false;
   await page.route('**/api/create/publish', route => { published = true; return route.abort(); });
   await openCreate(page, draft());
 
-  await page.getByRole('button', { name: /^Mock mode/ }).click();
+  await expect(page.getByText('Mock mode — no API calls, no cost.')).toBeVisible();
   await page.getByRole('button', { name: 'Restore' }).click();
   await page.getByRole('button', { name: 'Finish & publish' }).click();
 
