@@ -310,3 +310,57 @@ test('mental rotation\'s old demo would have been caught: a flat line where the 
   assert.ok(said.some(m => /Rotation time by angle.*no difference where the paper found one/.test(m)), said.join('\n'));
   assert.ok(!demoCheck(MENTAL_REP_PORT).some(i => /no difference|opposite/.test(i.message)));
 });
+
+// ─── Sternberg (1966), the first paid /create run ──────────────────────────────
+
+test('the paper step computes a stated fitted line, and keeps a means-level r off the cards', async () => {
+  const { specSystem, definitionSystem } = await import('../lib/create-project/prompts.ts');
+  const spec = specSystem('(skill)');
+  assert.match(spec, /A stated fitted line is stated numbers/);
+  assert.match(spec, /compute each condition from that equation rather than reading/);
+  assert.match(spec, /from the fitted line, <equation>/);
+  assert.match(spec, /A correlation only beside the same correlation/);
+  assert.match(spec, /Seven rules:/);
+  const build = definitionSystem('(skill)', '(schema)');
+  assert.match(build, /from the paper's fitted line/);
+  assert.match(build, /"across condition means" goes on no card/);
+});
+
+test('a correlation card holding a paper\'s r across condition means is reported; a comparable one is not', async () => {
+  const { demoCheck } = await import('../lib/experiment-runtime/demo-check.ts');
+  const base = {
+    slug: 'scan', version: 1, title: 'T', titleHe: 'ט', category: 'MEMORY',
+    instructions: { en: 'Go.', he: 'קדימה.' },
+    factors: [{ name: 'size', levels: [1, 2, 3, 4, 5, 6] }],
+    repetitions: 6,
+    trial: {
+      phases: [{ name: 'go', display: { kind: 'text', text: '{size}' }, awaitsResponse: true, startsClock: true }],
+      response: { kind: 'choice', options: [{ value: 'y', label: 'Y' }, { value: 'n', label: 'N' }] },
+      correct: { kind: 'matchesFactor', factor: 'size' },
+    },
+    store: ['size'],
+    mock: { participants: 6, baseRtMs: 450, baseAccuracy: 0.95, effects: [6, 5, 4, 3, 2].map(s => ({ factor: 'size', level: s, rtDeltaMs: (s - 1) * 38 })) },
+  };
+  const card = value => ({ ...base, dashboard: { stats: [{ label: 'r', measure: 'correlation', against: 'size', original: { source: 'S (1966)', value } }] } });
+  const said = d => demoCheck(d).map(i => i.message);
+  assert.ok(said(card(0.997)).some(m => /not comparable/.test(m)), said(card(0.997)).join('\n'));
+  const demoR = said(card(0.997)).join('').match(/demo r of ([\d.]+)/);
+  assert.ok(!said(card(Number(demoR[1]))).some(m => /not comparable/.test(m)));
+  const noOriginal = { ...base, dashboard: { stats: [{ label: 'r', measure: 'correlation', against: 'size' }] } };
+  assert.ok(!said(noOriginal).some(m => /not comparable/.test(m)));
+});
+
+test('the corrected Sternberg experiment: the fitted line on both charts, no means-level r on the card', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { demoCheck } = await import('../lib/experiment-runtime/demo-check.ts');
+  const d = JSON.parse(readFileSync(new URL('../experiments/sternbergMemoryScanning.json', import.meta.url), 'utf8'));
+  assert.deepEqual(validate(d).filter(i => i.level === 'error'), []);
+  const withLine = d.dashboard.charts.filter(c => c.original);
+  assert.equal(withLine.length, 2);
+  for (const c of withLine) {
+    assert.deepEqual(c.original.values, { 1: 435, 2: 473, 3: 511, 4: 549, 5: 587, 6: 625 });
+    assert.match(c.original.source, /fitted line/);
+  }
+  assert.equal(d.dashboard.stats.find(s => s.measure === 'correlation').original, undefined);
+  assert.ok(!demoCheck(d).some(i => /not comparable|opposite|no difference/.test(i.message)));
+});

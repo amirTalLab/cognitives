@@ -110,15 +110,15 @@ for (const [name, def] of CORPUS) {
     walk(def.trial.phases);
     walk(def.trial.response);
 
-    // Two scopes exist only while something is being drawn, so they are not in a trial's
-    // values and cannot be checked here: the element of a list-driven array (named by the
-    // array's `as`), and the live position of a slider inside its preview. Collected from
+    // Scopes that exist only while something is being drawn, so they are not in a trial's
+    // values and cannot be checked here: the element of a list-driven array or sequence (named by its
+    // `as`), and the live position of a slider inside its preview. Collected from
     // the definition rather than hard-coded, so a definition that renames them stays checked
     // and one that references a scope it never opened still fails.
     const scopes = new Set();
     const findScopes = node => {
       if (!node || typeof node !== 'object') return;
-      if (node.kind === 'array' && node.from) scopes.add(node.as ?? 'each');
+      if ((node.kind === 'array' || node.kind === 'sequence') && node.from) scopes.add(node.as ?? 'each');
       if (node.kind === 'slider' && node.preview) scopes.add('value');
       for (const v of Object.values(node)) if (v && typeof v === 'object') findScopes(v);
     };

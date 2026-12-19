@@ -234,6 +234,10 @@ test.describe('definition runtime — teacher dashboard', () => {
     // Long enough for the delayed read to land and clobber the mock rows.
     await page.waitForTimeout(4000);
     await expect(page.getByText(/[1-9]\d* participants/)).toBeVisible();
+    // And the body shows them: the superseded read never cleared "Loading…", so the header
+    // counted mock participants above a page that stayed on "Loading…" for good.
+    await expect(page.getByText('Loading…')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Reveal' }).first()).toBeVisible();
   });
 
   test('charts stay hidden until revealed, so a class can predict first', async ({ page }) => {

@@ -1,0 +1,1339 @@
+{
+  "mock": {
+    "effects": [
+      {
+        "level": 1,
+        "factor": "memorySet.size",
+        "rtDeltaMs": -5
+      },
+      {
+        "level": 2,
+        "factor": "memorySet.size",
+        "rtDeltaMs": 5
+      },
+      {
+        "level": 3,
+        "factor": "memorySet.size",
+        "rtDeltaMs": 35,
+        "accuracyDelta": -0.005
+      },
+      {
+        "level": 4,
+        "factor": "memorySet.size",
+        "rtDeltaMs": 75,
+        "accuracyDelta": -0.01
+      },
+      {
+        "level": 5,
+        "factor": "memorySet.size",
+        "rtDeltaMs": 115,
+        "accuracyDelta": -0.015
+      },
+      {
+        "level": 6,
+        "factor": "memorySet.size",
+        "rtDeltaMs": 165,
+        "accuracyDelta": -0.025
+      },
+      {
+        "level": "positive",
+        "factor": "probeType",
+        "rtDeltaMs": -12
+      },
+      {
+        "level": "negative",
+        "factor": "probeType",
+        "rtDeltaMs": 12
+      },
+      {
+        "level": "positive",
+        "where": {
+          "memorySet.size": 1
+        },
+        "factor": "probeType",
+        "rtDeltaMs": -25
+      }
+    ],
+    "baseRtMs": 435,
+    "baseAccuracy": 0.97,
+    "participants": 28
+  },
+  "slug": "sternbergMemoryScanning",
+  "order": "shuffled",
+  "pools": {
+    "sets": [
+      {
+        "id": "s1a",
+        "size": 1,
+        "inSet": "4",
+        "digits": [
+          {
+            "d": "4"
+          }
+        ],
+        "outSet": "7",
+        "studyMs": 1300
+      },
+      {
+        "id": "s1b",
+        "size": 1,
+        "inSet": "8",
+        "digits": [
+          {
+            "d": "8"
+          }
+        ],
+        "outSet": "3",
+        "studyMs": 1300
+      },
+      {
+        "id": "s1c",
+        "size": 1,
+        "inSet": "2",
+        "digits": [
+          {
+            "d": "2"
+          }
+        ],
+        "outSet": "9",
+        "studyMs": 1300
+      },
+      {
+        "id": "s1d",
+        "size": 1,
+        "inSet": "6",
+        "digits": [
+          {
+            "d": "6"
+          }
+        ],
+        "outSet": "1",
+        "studyMs": 1300
+      },
+      {
+        "id": "s1e",
+        "size": 1,
+        "inSet": "0",
+        "digits": [
+          {
+            "d": "0"
+          }
+        ],
+        "outSet": "5",
+        "studyMs": 1300
+      },
+      {
+        "id": "s1f",
+        "size": 1,
+        "inSet": "7",
+        "digits": [
+          {
+            "d": "7"
+          }
+        ],
+        "outSet": "2",
+        "studyMs": 1300
+      },
+      {
+        "id": "s2a",
+        "size": 2,
+        "inSet": "9",
+        "digits": [
+          {
+            "d": "3"
+          },
+          {
+            "d": "9"
+          }
+        ],
+        "outSet": "5",
+        "studyMs": 2500
+      },
+      {
+        "id": "s2b",
+        "size": 2,
+        "inSet": "1",
+        "digits": [
+          {
+            "d": "1"
+          },
+          {
+            "d": "6"
+          }
+        ],
+        "outSet": "8",
+        "studyMs": 2500
+      },
+      {
+        "id": "s2c",
+        "size": 2,
+        "inSet": "0",
+        "digits": [
+          {
+            "d": "7"
+          },
+          {
+            "d": "0"
+          }
+        ],
+        "outSet": "4",
+        "studyMs": 2500
+      },
+      {
+        "id": "s2d",
+        "size": 2,
+        "inSet": "5",
+        "digits": [
+          {
+            "d": "5"
+          },
+          {
+            "d": "2"
+          }
+        ],
+        "outSet": "9",
+        "studyMs": 2500
+      },
+      {
+        "id": "s2e",
+        "size": 2,
+        "inSet": "4",
+        "digits": [
+          {
+            "d": "8"
+          },
+          {
+            "d": "4"
+          }
+        ],
+        "outSet": "1",
+        "studyMs": 2500
+      },
+      {
+        "id": "s2f",
+        "size": 2,
+        "inSet": "3",
+        "digits": [
+          {
+            "d": "6"
+          },
+          {
+            "d": "3"
+          }
+        ],
+        "outSet": "0",
+        "studyMs": 2500
+      },
+      {
+        "id": "s3a",
+        "size": 3,
+        "inSet": "7",
+        "digits": [
+          {
+            "d": "2"
+          },
+          {
+            "d": "7"
+          },
+          {
+            "d": "5"
+          }
+        ],
+        "outSet": "9",
+        "studyMs": 3700
+      },
+      {
+        "id": "s3b",
+        "size": 3,
+        "inSet": "4",
+        "digits": [
+          {
+            "d": "9"
+          },
+          {
+            "d": "1"
+          },
+          {
+            "d": "4"
+          }
+        ],
+        "outSet": "6",
+        "studyMs": 3700
+      },
+      {
+        "id": "s3c",
+        "size": 3,
+        "inSet": "0",
+        "digits": [
+          {
+            "d": "0"
+          },
+          {
+            "d": "8"
+          },
+          {
+            "d": "3"
+          }
+        ],
+        "outSet": "2",
+        "studyMs": 3700
+      },
+      {
+        "id": "s3d",
+        "size": 3,
+        "inSet": "2",
+        "digits": [
+          {
+            "d": "6"
+          },
+          {
+            "d": "2"
+          },
+          {
+            "d": "9"
+          }
+        ],
+        "outSet": "7",
+        "studyMs": 3700
+      },
+      {
+        "id": "s3e",
+        "size": 3,
+        "inSet": "5",
+        "digits": [
+          {
+            "d": "4"
+          },
+          {
+            "d": "5"
+          },
+          {
+            "d": "1"
+          }
+        ],
+        "outSet": "8",
+        "studyMs": 3700
+      },
+      {
+        "id": "s3f",
+        "size": 3,
+        "inSet": "3",
+        "digits": [
+          {
+            "d": "3"
+          },
+          {
+            "d": "0"
+          },
+          {
+            "d": "7"
+          }
+        ],
+        "outSet": "6",
+        "studyMs": 3700
+      },
+      {
+        "id": "s4a",
+        "size": 4,
+        "inSet": "8",
+        "digits": [
+          {
+            "d": "5"
+          },
+          {
+            "d": "1"
+          },
+          {
+            "d": "8"
+          },
+          {
+            "d": "3"
+          }
+        ],
+        "outSet": "6",
+        "studyMs": 4900
+      },
+      {
+        "id": "s4b",
+        "size": 4,
+        "inSet": "4",
+        "digits": [
+          {
+            "d": "7"
+          },
+          {
+            "d": "4"
+          },
+          {
+            "d": "0"
+          },
+          {
+            "d": "9"
+          }
+        ],
+        "outSet": "2",
+        "studyMs": 4900
+      },
+      {
+        "id": "s4c",
+        "size": 4,
+        "inSet": "1",
+        "digits": [
+          {
+            "d": "2"
+          },
+          {
+            "d": "6"
+          },
+          {
+            "d": "5"
+          },
+          {
+            "d": "1"
+          }
+        ],
+        "outSet": "0",
+        "studyMs": 4900
+      },
+      {
+        "id": "s4d",
+        "size": 4,
+        "inSet": "9",
+        "digits": [
+          {
+            "d": "9"
+          },
+          {
+            "d": "3"
+          },
+          {
+            "d": "7"
+          },
+          {
+            "d": "4"
+          }
+        ],
+        "outSet": "5",
+        "studyMs": 4900
+      },
+      {
+        "id": "s4e",
+        "size": 4,
+        "inSet": "6",
+        "digits": [
+          {
+            "d": "0"
+          },
+          {
+            "d": "8"
+          },
+          {
+            "d": "2"
+          },
+          {
+            "d": "6"
+          }
+        ],
+        "outSet": "3",
+        "studyMs": 4900
+      },
+      {
+        "id": "s4f",
+        "size": 4,
+        "inSet": "3",
+        "digits": [
+          {
+            "d": "1"
+          },
+          {
+            "d": "9"
+          },
+          {
+            "d": "3"
+          },
+          {
+            "d": "7"
+          }
+        ],
+        "outSet": "4",
+        "studyMs": 4900
+      },
+      {
+        "id": "s5a",
+        "size": 5,
+        "inSet": "7",
+        "digits": [
+          {
+            "d": "4"
+          },
+          {
+            "d": "0"
+          },
+          {
+            "d": "7"
+          },
+          {
+            "d": "2"
+          },
+          {
+            "d": "9"
+          }
+        ],
+        "outSet": "5",
+        "studyMs": 6100
+      },
+      {
+        "id": "s5b",
+        "size": 5,
+        "inSet": "6",
+        "digits": [
+          {
+            "d": "3"
+          },
+          {
+            "d": "8"
+          },
+          {
+            "d": "1"
+          },
+          {
+            "d": "6"
+          },
+          {
+            "d": "5"
+          }
+        ],
+        "outSet": "0",
+        "studyMs": 6100
+      },
+      {
+        "id": "s5c",
+        "size": 5,
+        "inSet": "5",
+        "digits": [
+          {
+            "d": "9"
+          },
+          {
+            "d": "5"
+          },
+          {
+            "d": "0"
+          },
+          {
+            "d": "4"
+          },
+          {
+            "d": "3"
+          }
+        ],
+        "outSet": "1",
+        "studyMs": 6100
+      },
+      {
+        "id": "s5d",
+        "size": 5,
+        "inSet": "8",
+        "digits": [
+          {
+            "d": "2"
+          },
+          {
+            "d": "7"
+          },
+          {
+            "d": "6"
+          },
+          {
+            "d": "8"
+          },
+          {
+            "d": "1"
+          }
+        ],
+        "outSet": "9",
+        "studyMs": 6100
+      },
+      {
+        "id": "s5e",
+        "size": 5,
+        "inSet": "0",
+        "digits": [
+          {
+            "d": "6"
+          },
+          {
+            "d": "1"
+          },
+          {
+            "d": "9"
+          },
+          {
+            "d": "3"
+          },
+          {
+            "d": "0"
+          }
+        ],
+        "outSet": "7",
+        "studyMs": 6100
+      },
+      {
+        "id": "s5f",
+        "size": 5,
+        "inSet": "2",
+        "digits": [
+          {
+            "d": "8"
+          },
+          {
+            "d": "2"
+          },
+          {
+            "d": "4"
+          },
+          {
+            "d": "5"
+          },
+          {
+            "d": "7"
+          }
+        ],
+        "outSet": "3",
+        "studyMs": 6100
+      },
+      {
+        "id": "s6a",
+        "size": 6,
+        "inSet": "3",
+        "digits": [
+          {
+            "d": "1"
+          },
+          {
+            "d": "7"
+          },
+          {
+            "d": "3"
+          },
+          {
+            "d": "9"
+          },
+          {
+            "d": "0"
+          },
+          {
+            "d": "5"
+          }
+        ],
+        "outSet": "8",
+        "studyMs": 7300
+      },
+      {
+        "id": "s6b",
+        "size": 6,
+        "inSet": "4",
+        "digits": [
+          {
+            "d": "6"
+          },
+          {
+            "d": "2"
+          },
+          {
+            "d": "8"
+          },
+          {
+            "d": "4"
+          },
+          {
+            "d": "1"
+          },
+          {
+            "d": "7"
+          }
+        ],
+        "outSet": "0",
+        "studyMs": 7300
+      },
+      {
+        "id": "s6c",
+        "size": 6,
+        "inSet": "9",
+        "digits": [
+          {
+            "d": "0"
+          },
+          {
+            "d": "9"
+          },
+          {
+            "d": "5"
+          },
+          {
+            "d": "3"
+          },
+          {
+            "d": "6"
+          },
+          {
+            "d": "2"
+          }
+        ],
+        "outSet": "1",
+        "studyMs": 7300
+      },
+      {
+        "id": "s6d",
+        "size": 6,
+        "inSet": "0",
+        "digits": [
+          {
+            "d": "4"
+          },
+          {
+            "d": "8"
+          },
+          {
+            "d": "1"
+          },
+          {
+            "d": "0"
+          },
+          {
+            "d": "7"
+          },
+          {
+            "d": "3"
+          }
+        ],
+        "outSet": "6",
+        "studyMs": 7300
+      },
+      {
+        "id": "s6e",
+        "size": 6,
+        "inSet": "7",
+        "digits": [
+          {
+            "d": "5"
+          },
+          {
+            "d": "3"
+          },
+          {
+            "d": "7"
+          },
+          {
+            "d": "2"
+          },
+          {
+            "d": "9"
+          },
+          {
+            "d": "8"
+          }
+        ],
+        "outSet": "4",
+        "studyMs": 7300
+      },
+      {
+        "id": "s6f",
+        "size": 6,
+        "inSet": "1",
+        "digits": [
+          {
+            "d": "2"
+          },
+          {
+            "d": "0"
+          },
+          {
+            "d": "6"
+          },
+          {
+            "d": "1"
+          },
+          {
+            "d": "8"
+          },
+          {
+            "d": "4"
+          }
+        ],
+        "outSet": "9",
+        "studyMs": 7300
+      }
+    ],
+    "practiceSets": [
+      {
+        "id": "p2",
+        "size": 2,
+        "inSet": "0",
+        "digits": [
+          {
+            "d": "5"
+          },
+          {
+            "d": "0"
+          }
+        ],
+        "outSet": "3",
+        "studyMs": 2500
+      },
+      {
+        "id": "p3",
+        "size": 3,
+        "inSet": "8",
+        "digits": [
+          {
+            "d": "8"
+          },
+          {
+            "d": "2"
+          },
+          {
+            "d": "6"
+          }
+        ],
+        "outSet": "4",
+        "studyMs": 3700
+      },
+      {
+        "id": "p4",
+        "size": 4,
+        "inSet": "9",
+        "digits": [
+          {
+            "d": "1"
+          },
+          {
+            "d": "7"
+          },
+          {
+            "d": "4"
+          },
+          {
+            "d": "9"
+          }
+        ],
+        "outSet": "0",
+        "studyMs": 4900
+      },
+      {
+        "id": "p5",
+        "size": 5,
+        "inSet": "6",
+        "digits": [
+          {
+            "d": "3"
+          },
+          {
+            "d": "6"
+          },
+          {
+            "d": "0"
+          },
+          {
+            "d": "2"
+          },
+          {
+            "d": "7"
+          }
+        ],
+        "outSet": "5",
+        "studyMs": 6100
+      },
+      {
+        "id": "p1",
+        "size": 1,
+        "inSet": "9",
+        "digits": [
+          {
+            "d": "9"
+          }
+        ],
+        "outSet": "2",
+        "studyMs": 1300
+      },
+      {
+        "id": "p6",
+        "size": 6,
+        "inSet": "5",
+        "digits": [
+          {
+            "d": "4"
+          },
+          {
+            "d": "9"
+          },
+          {
+            "d": "1"
+          },
+          {
+            "d": "5"
+          },
+          {
+            "d": "3"
+          },
+          {
+            "d": "0"
+          }
+        ],
+        "outSet": "7",
+        "studyMs": 7300
+      }
+    ]
+  },
+  "store": [
+    "memorySet.id",
+    "memorySet.size",
+    "probeType",
+    "probeDigit",
+    "answer"
+  ],
+  "title": "High-Speed Scanning in Short-Term Memory (Sternberg Task)",
+  "trial": {
+    "itiMs": 600,
+    "phases": [
+      {
+        "name": "ready",
+        "display": {
+          "kind": "text",
+          "size": 48,
+          "text": "+",
+          "color": "#94a3b8"
+        },
+        "jitterMs": 300,
+        "durationMs": 800
+      },
+      {
+        "name": "study",
+        "display": {
+          "as": "each",
+          "from": "{memorySet.digits}",
+          "item": {
+            "font": "mono",
+            "kind": "text",
+            "size": 80,
+            "text": "{each.d}",
+            "color": "#f8fafc"
+          },
+          "kind": "sequence",
+          "gapMs": 200,
+          "itemMs": 1000
+        },
+        "durationMs": "{memorySet.studyMs}"
+      },
+      {
+        "name": "delay",
+        "display": {
+          "kind": "blank"
+        },
+        "durationMs": 2000
+      },
+      {
+        "name": "warning",
+        "display": {
+          "kind": "text",
+          "size": 56,
+          "text": "!",
+          "color": "#a78bfa"
+        },
+        "durationMs": 500
+      },
+      {
+        "name": "probe",
+        "display": {
+          "kind": "frame",
+          "size": 160,
+          "color": "#a78bfa",
+          "content": {
+            "font": "mono",
+            "kind": "text",
+            "size": 84,
+            "text": "{probeDigit}",
+            "color": "#f8fafc"
+          },
+          "thickness": 3
+        },
+        "timeoutMs": 4000,
+        "startsClock": true,
+        "awaitsResponse": true
+      }
+    ],
+    "correct": {
+      "kind": "matchesFactor",
+      "factor": "answer"
+    },
+    "feedback": {
+      "inMain": false,
+      "correct": {
+        "en": "Correct",
+        "he": "נכון"
+      },
+      "timeout": {
+        "en": "Too slow — respond faster",
+        "he": "איטי מדי — הגיבו מהר יותר"
+      },
+      "incorrect": {
+        "en": "Incorrect",
+        "he": "לא נכון"
+      },
+      "durationMs": 600
+    },
+    "response": {
+      "kind": "choice",
+      "layout": "sides",
+      "options": [
+        {
+          "key": "z",
+          "label": "YES — in set",
+          "value": "yes",
+          "labelHe": "כן — בסדרה"
+        },
+        {
+          "key": "m",
+          "label": "NO — not in set",
+          "value": "no",
+          "labelHe": "לא — לא בסדרה"
+        }
+      ]
+    }
+  },
+  "factors": [
+    {
+      "per": "size",
+      "from": "sets",
+      "name": "memorySet",
+      "sample": 2
+    },
+    {
+      "name": "probeType",
+      "levels": [
+        "positive",
+        "negative"
+      ]
+    },
+    {
+      "name": "probeDigit",
+      "mapping": {
+        "negative": "{memorySet.outSet}",
+        "positive": "{memorySet.inSet}"
+      },
+      "derivedFrom": [
+        "probeType"
+      ]
+    },
+    {
+      "name": "answer",
+      "mapping": {
+        "negative": "no",
+        "positive": "yes"
+      },
+      "derivedFrom": [
+        "probeType"
+      ]
+    }
+  ],
+  "titleHe": "סריקה מהירה בזיכרון לטווח קצר (משימת שטרנברג)",
+  "version": 1,
+  "category": "MEMORY",
+  "practice": {
+    "from": {
+      "pool": "practiceSets",
+      "factor": "memorySet"
+    },
+    "count": 12,
+    "record": true,
+    "feedback": true
+  },
+  "dashboard": {
+    "stats": [
+      {
+        "label": "RT × set size correlation",
+        "against": "memorySet.size",
+        "measure": "correlation",
+        "correctOnly": true
+      },
+      {
+        "unit": "ms",
+        "label": "Scanning cost: s=6 minus s=1",
+        "signed": true,
+        "measure": "meanRt",
+        "original": {
+          "value": 190,
+          "source": "Sternberg (1966) — 5 × 37.9 ms per symbol, the fitted slope"
+        },
+        "difference": {
+          "level": 6,
+          "minus": 1,
+          "factor": "memorySet.size"
+        },
+        "correctOnly": true
+      },
+      {
+        "unit": "ms",
+        "label": "Positive minus negative RT at s=1",
+        "filter": {
+          "memorySet.size": 1
+        },
+        "signed": true,
+        "measure": "meanRt",
+        "original": {
+          "value": -50,
+          "source": "Sternberg (1966)"
+        },
+        "difference": {
+          "level": "positive",
+          "minus": "negative",
+          "factor": "probeType"
+        },
+        "correctOnly": true
+      },
+      {
+        "unit": "%",
+        "label": "Overall accuracy",
+        "measure": "accuracy",
+        "original": {
+          "value": 98.7,
+          "source": "Sternberg (1966) — 1.3% wrong-lever presses"
+        }
+      }
+    ],
+    "charts": [
+      {
+        "kind": "line",
+        "title": "Mean RT by memory set size",
+        "groups": [
+          {
+            "label": "1",
+            "value": 1
+          },
+          {
+            "label": "2",
+            "value": 2
+          },
+          {
+            "label": "3",
+            "value": 3
+          },
+          {
+            "label": "4",
+            "value": 4
+          },
+          {
+            "label": "5",
+            "value": 5
+          },
+          {
+            "label": "6",
+            "value": 6
+          }
+        ],
+        "xLabel": "Memory set size (s)",
+        "yLabel": "Mean RT (ms)",
+        "groupBy": "memorySet.size",
+        "measure": "meanRt",
+        "original": {
+          "label": "Original study (overall mean)",
+          "source": "Sternberg (1966), Exp. 1 — from the paper's fitted line, RT = 397.2 + 37.9s",
+          "values": {
+            "1": 435,
+            "2": 473,
+            "3": 511,
+            "4": 549,
+            "5": 587,
+            "6": 625
+          }
+        },
+        "seriesBy": "probeType",
+        "correctOnly": true,
+        "description": "Sternberg's central result: RT rises roughly linearly with set size, and the positive and negative lines are close to parallel — the signature of exhaustive serial scanning."
+      },
+      {
+        "kind": "bar",
+        "title": "Mean RT by set size (both probe types pooled)",
+        "groups": [
+          {
+            "label": "1",
+            "value": 1
+          },
+          {
+            "label": "2",
+            "value": 2
+          },
+          {
+            "label": "3",
+            "value": 3
+          },
+          {
+            "label": "4",
+            "value": 4
+          },
+          {
+            "label": "5",
+            "value": 5
+          },
+          {
+            "label": "6",
+            "value": 6
+          }
+        ],
+        "xLabel": "Memory set size (s)",
+        "yLabel": "Mean RT (ms)",
+        "groupBy": "memorySet.size",
+        "measure": "meanRt",
+        "original": {
+          "source": "Sternberg (1966), Exp. 1 — from the paper's fitted line, RT = 397.2 + 37.9s",
+          "values": {
+            "1": 435,
+            "2": 473,
+            "3": 511,
+            "4": 549,
+            "5": 587,
+            "6": 625
+          }
+        },
+        "errorBars": true,
+        "correctOnly": true,
+        "description": "The same data collapsed over probe type, with SEM error bars. Fit a straight line through these six points to read off the class's scanning rate in ms per item."
+      },
+      {
+        "kind": "bar",
+        "title": "Accuracy (%) by set size and probe type",
+        "groups": [
+          {
+            "label": "1",
+            "value": 1
+          },
+          {
+            "label": "2",
+            "value": 2
+          },
+          {
+            "label": "3",
+            "value": 3
+          },
+          {
+            "label": "4",
+            "value": 4
+          },
+          {
+            "label": "5",
+            "value": 5
+          },
+          {
+            "label": "6",
+            "value": 6
+          }
+        ],
+        "xLabel": "Memory set size (s)",
+        "yLabel": "Correct (%)",
+        "groupBy": "memorySet.size",
+        "measure": "accuracy",
+        "seriesBy": "probeType",
+        "errorBars": true,
+        "description": "Performance check. Sternberg's subjects were wrong on only about 1.3% of trials (the dashed line), showing they really did hold the whole set — if accuracy falls steeply here, the RT effect may be contaminated by forgetting rather than scanning.",
+        "referenceLine": 98.7
+      },
+      {
+        "axes": {
+          "x": {
+            "label": "Positive probes (ms)",
+            "filter": {
+              "probeType": "positive"
+            },
+            "measure": "meanRt",
+            "correctOnly": true
+          },
+          "y": {
+            "label": "Negative probes (ms)",
+            "filter": {
+              "probeType": "negative"
+            },
+            "measure": "meanRt",
+            "correctOnly": true
+          }
+        },
+        "kind": "xy",
+        "title": "Positive vs negative RT, per participant",
+        "xLabel": "Positive probes (ms)",
+        "yLabel": "Negative probes (ms)",
+        "groupBy": "participant",
+        "measure": "meanRt",
+        "correctOnly": true,
+        "description": "One point per student. Points scattered around the diagonal mean positive and negative decisions take about the same time — as Sternberg found for s = 2–6."
+      }
+    ]
+  },
+  "repetitions": 3,
+  "correctMeans": "Correct in-set / not-in-set judgement",
+  "instructions": {
+    "en": "On each trial you will see a short series of digits, one at a time. Try to hold all of them in memory. After a short pause a single TEST digit appears. Decide as quickly and accurately as you can whether that test digit was one of the digits you just saw.\n\nPress YES (in set) if the test digit was in the series, and NO (not in set) if it was not. Speed matters, but try not to make mistakes.",
+    "he": "בכל ניסיון תוצג לכם סדרה קצרה של ספרות, אחת אחרי השנייה. נסו לזכור את כולן. לאחר הפסקה קצרה תופיע ספרת מבחן אחת. החליטו מהר ובמדויק ככל האפשר האם ספרת המבחן הופיעה בסדרה שזה עתה ראיתם.\n\nלחצו כן (בסדרה) אם הספרה הופיעה בסדרה, ולא (לא בסדרה) אם לא. המהירות חשובה, אך השתדלו לא לטעות."
+  },
+  "simplifications": [
+    {
+      "why": "Keeps the session inside a 10-minute classroom slot. Ten trials per cell is still enough to show the linear rise in RT with set size for the class as a whole.",
+      "what": "60 test trials (10 per set size, 5 positive and 5 negative) instead of the paper's 144, and 12 practice trials instead of 24."
+    },
+    {
+      "why": "The definition is data, so each series and its matching in-set and out-of-set probe are written out. Sampling two series per set size per participant keeps the particular digits from being confounded with set size.",
+      "what": "Memory sets are drawn from a fixed pool of 36 pre-written digit series (six per set size, two sampled per size per participant) rather than generated anew on every trial."
+    },
+    {
+      "why": "A visible gap between digits makes the series easier to parse as separate items on a phone screen while preserving the paper's 1.2 s per symbol encoding rate.",
+      "what": "Each digit is shown for 1000 ms with a 200 ms gap (1.2 s per item in total) rather than 1.2 s of continuous exposure; the study phase lasts 1.2 s × s plus 100 ms, carried on each pool item as studyMs."
+    },
+    {
+      "why": "Prevents a distracted participant from stalling a classroom session; at these latencies (under 700 ms) the deadline almost never bites.",
+      "what": "The probe stays on screen until the response, with a 4 s deadline."
+    },
+    {
+      "why": "It needs a second response per trial and would roughly double the session length; the accuracy chart by set size serves as the performance check instead.",
+      "what": "The paper's recall check (subjects occasionally recited the memorized series) is not implemented."
+    }
+  ],
+  "instructionsDisplay": {
+    "gap": 28,
+    "kind": "row",
+    "items": [
+      {
+        "font": "mono",
+        "kind": "text",
+        "size": 64,
+        "text": "4",
+        "color": "#a78bfa"
+      },
+      {
+        "font": "mono",
+        "kind": "text",
+        "size": 64,
+        "text": "1",
+        "color": "#a78bfa"
+      },
+      {
+        "font": "mono",
+        "kind": "text",
+        "size": 64,
+        "text": "9",
+        "color": "#a78bfa"
+      },
+      {
+        "dir": "ltr",
+        "kind": "text",
+        "size": 48,
+        "text": "→",
+        "color": "#94a3b8"
+      },
+      {
+        "font": "mono",
+        "kind": "text",
+        "size": 64,
+        "text": "9?",
+        "color": "#f8fafc"
+      }
+    ]
+  }
+}

@@ -347,7 +347,10 @@ export function Dashboard({ definition, fetchRows }: {
 
   const load = useCallback(async () => {
     const id = ++loadId.current;
-    if (useMock) { setAllRows(generateMockRows(definition)); return; }
+    // Clears "Loading…" too: a real fetch still in flight when Mock Data is switched on is
+    // superseded by this load, so it will never clear the flag itself — the page stayed on
+    // "Loading…" for good, behind a header that already counted the mock participants.
+    if (useMock) { setAllRows(generateMockRows(definition)); setLoading(false); return; }
     setLoading(true);
     try {
       const fetched = await fetchRows();

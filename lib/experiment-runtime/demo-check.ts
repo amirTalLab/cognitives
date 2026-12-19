@@ -158,6 +158,13 @@ export function demoCheck(def: ExperimentDefinition): DemoIssue[] {
     const value = statValue(stat, rows);
     if (value === null || !Number.isFinite(value)) {
       warn(`Stat "${stat.label}" has no value with demo data${stat.difference ? ` — check that "${stat.difference.factor}" takes the values "${String(stat.difference.level)}" and "${String(stat.difference.minus)}"` : ''}.`);
+    } else if (stat.measure === 'correlation' && typeof stat.original?.value === 'number'
+      && Math.abs(stat.original.value - value) > 0.3) {
+      // Sternberg's r = .997 was across six condition means; the card is each person's own r
+      // across single trials, which no class gets near — the comparison would always "fail".
+      warn(`Stat "${stat.label}" puts the paper's r = ${stat.original.value} beside a demo r of ${Math.round(value * 100) / 100}. `
+        + 'This card is each participant\'s own correlation across single trials; a paper\'s r across condition means is far higher and not comparable. '
+        + 'Keep the paper\'s value only if it too was computed within each participant.');
     }
   }
 
